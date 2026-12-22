@@ -49,9 +49,7 @@ local function FlattenInto(
 				end
 			end
 
-			if (KeepTables and not HasChildren) then
-				ResultTable[NewKey] = '{EMPTY TABLE}';
-			elseif KeepTables then
+			if KeepTables then
 				ResultTable[NewKey] = '{EMPTY TABLE}';
 			end
 		else
