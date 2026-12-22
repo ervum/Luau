@@ -1,6 +1,6 @@
 # Roblox Portfolio Publishing Pack (Ready to Paste After Local Review)
 
-> **Status:** Local-first build complete. Keep Roblox DMs and **Ecto Co.** outreach paused until you review everything locally, push `Luau-Systems` to GitHub, record the short Studio clips below, and publish your updated Talent Hub + Poseur links.
+> **Status:** Local-first build complete. Keep Roblox DMs and **Ecto Co.** outreach paused until you review everything locally, record the short Studio clips below, and publish your updated Talent Hub + Poseur links.
 
 ---
 
@@ -22,7 +22,7 @@ What I build regularly:
 - Custom Roblox Studio external tooling (Silicon: Python HTTP long-polling two-way Luau + DataModel sync daemon)
 
 Recent open-source proof:
-- Luau-Systems: 68 strict Luau modules (~9.7k lines) with zero _G dependencies and credited third-party adaptations
+- Luau: 69 strict Luau modules (~9.8k lines) with zero _G dependencies and credited third-party adaptations
 - Silicon: Published Roblox Creator Store plugin (ID 130303466729127) & open-source CLI daemon
 
 Rates & availability: Available 20-35 hrs/week. Preferred rails: PayPal, US bank transfer (DolarApp), or crypto.
@@ -35,19 +35,19 @@ Rates & availability: Available 20-35 hrs/week. Preferred rails: PayPal, US bank
 
 ## 2. Talent Hub Project Experience Entries
 
-### Project 1: Luau-Systems (Open-Source Roblox Framework & Generators)
+### Project 1: Luau (Open-Source Roblox Framework & Generators)
 - **Role:** Sole Developer / Architecture Refactor
 - **Description:**
 ```
-Extracted, bugfixed, and decoupled 68 --!strict Luau modules from previous Roblox Studio games into a standalone modular codebase with zero _G globals.
+Extracted, bugfixed, and decoupled 69 --!strict Luau modules from previous Roblox Studio games into a standalone modular codebase with zero _G globals.
 
 Highlights:
 - WindowManager (OOP GUI manager): cursor-offset dragging, viewport-aware resizing, double-click default reset, fixed parallax backgrounds, and drag-to-open bottom-peek proximity drawers.
 - Seeded Procedural Generators: ObbyMapGenerator (3D AABB + vertical drop-skip corridor checks so later stages cannot spawn below earlier ones) and multi-octave fBm TerrainGenerator with frame-budgeted chunk yielding.
-- Core OOP Utilities & Persistence: Signal, Janitor, Promiser, DataType Serializer, reactive DataConstructor, Pulse RunService scheduler, and DatabaseManager with exponential-backoff UpdateAsync + DataStore Versioning helpers.
+- Core OOP Utilities & Persistence: Signal, Janitor, Promiser, DataType Serializer, reactive DataConstructor, Pulse RunService scheduler, GetPlayer + Raycast helpers, and DatabaseManager with exponential-backoff UpdateAsync + DataStore Versioning helpers.
 - Third-party modules cleanly separated in src/Adapted/ with original author credits (HugeInteger, Cacher, ViewportFitter, DebrisGobbler, Typewriter).
 ```
-- **Link:** `https://github.com/ervum/Luau-Systems` *(after push)*
+- **Link:** `https://github.com/ervum/Luau`
 
 ### Project 2: Silicon (Two-Way Studio <-> IDE Sync Tool)
 - **Role:** Creator (Core Python & Luau Sync Engine)
@@ -65,9 +65,9 @@ Wrote the core Python HTTP server and Luau sync logic by hand; later expanded ri
 
 ## 3. Roblox Creator Store Packaging Checklist
 1. Open an empty baseplate in Roblox Studio.
-2. Start Silicon (`python Silicon.py Import -p "C:\Dev\Luau-Systems"`) OR open Rojo (`default.project.json`) so `ReplicatedStorage.LuauSystems` builds cleanly with all 68 `ModuleScript`s.
+2. Start Silicon (`python Silicon.py Import -p "C:\Dev\Luau"`) OR open Rojo (`default.project.json`) so `ReplicatedStorage.Luau` builds cleanly with all 69 `ModuleScript`s.
 3. Verify zero script errors in Studio Script Analysis / Output with `--!strict` enabled.
-4. Right-click `LuauSystems` -> **Save to Roblox...** -> distribute as free model/package linking `https://github.com/ervum/Luau-Systems` and the DevForum post URL.
+4. Right-click `Luau` -> **Save to Roblox...** -> distribute as free model/package linking `https://github.com/ervum/Luau` and the DevForum post URL.
 
 ---
 
@@ -83,7 +83,7 @@ Keep clips crisp, 1080p/60fps, cursor visible, zero background music:
 ---
 
 ## 5. Pre-Outreach Gate Check (Before Messaging Roblox Leads / Ecto Co.)
-- [ ] `C:\Dev\Luau-Systems` pushed to `https://github.com/ervum/Luau-Systems`
+- [x] `C:\Dev\Luau` pushed to `https://github.com/ervum/Luau`
 - [ ] `C:\Dev\Poseur` / live `Ervum.Poseur` web mirror deployed (GitHub Pages / Vercel from `C:\Dev\Ervum-Portfolio-Static`)
 - [ ] DevForum posts published (`devforum-luau-systems.md`, optionally `devforum-silicon.md`)
 - [ ] At least Clips 1 & 2 recorded and linked in DevForum + Talent Hub

@@ -1,9 +1,9 @@
 {
-  "name": "Luau-Systems",
+  "name": "Luau",
   "tree": {
     "$className": "DataModel",
     "ReplicatedStorage": {
-      "LuauSystems": {
+      "Luau": {
         "$path": "src"
       }
     }

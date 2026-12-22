@@ -1,8 +1,8 @@
-# Luau-Systems
+# Luau
 
 Modular `--!strict` Luau systems I originally wrote across several Roblox Studio projects, cleaned up, decoupled from `_G`, bugfixed, and packaged as standalone reusable modules.
 
-All modules compile under `--!strict` and resolve dependencies explicitly via relative `require(...)` without global state (`_G`). You can drop `src/` directly into `ReplicatedStorage.LuauSystems` via Rojo (`default.project.json`) or [Silicon](https://github.com/ervum/Silicon).
+All modules compile under `--!strict` and resolve dependencies explicitly via relative `require(...)` without global state (`_G`). You can drop `src/` directly into `ReplicatedStorage.Luau` via Rojo (`default.project.json`) or [Silicon](https://github.com/ervum/Silicon).
 
 ## What's Inside
 
@@ -23,7 +23,7 @@ All modules compile under `--!strict` and resolve dependencies explicitly via re
   - `Functions/Pulse.luau`: Frame-budgeted `RunService` scheduler (`Heartbeat`, `Stepped`, `RenderStepped`, `BindToRenderStep`) returning an OOP `PulseHandle` (`:Stop`, `:Await`, `:IsRunning`, `:GetElapsed`).
   - `Functions/Blunderer.luau`, `Benchmarker.luau`, `Caller.luau`, `Ensurer.luau`, `Wrapper.luau`.
   - `Math/NumberManager.luau` & `Math/Randomizer.luau`: Bernstein/Bezier interpolation, number abbreviation/deabbreviation, `ToOrdinal`, factorial up to `170!`, and seeded `Randomizer.CreateSeeded(Seed)`.
-  - `Instances/Raycast.luau`, `Debouncer.luau`, `Creator.luau`.
+  - `Instances/GetPlayer.luau`, `Raycast.luau`, `Debouncer.luau`, `Creator.luau`: Respawn-safe player/character/mouse/camera tuple resolver (`GetPlayer`), typed cursor & viewport `Raycast`, `os.clock()` cooldown tracker, and recycled instance helper.
   - `Miscellaneous/Checker.luau`, `Padder.luau`, `Printer.luau`.
   - `Table/` (12 modules + index): `Cloner`, `Comparer`, `Counter`, `Expander`, `Filler`, `Finder`, `Flattener`, `Merger`, `Modifier`, `Returner`, `Shuffler`, `Unpacker`.
   - `Constructor/` + `PlayerClass/`: Dynamic object wrapper (`Deconstruct`, `SafeDeconstruct`, `Reconstruct`) and `ServerPlayerClass` / `ClientPlayerClass` / `SharedPlayerClass`.
@@ -51,11 +51,11 @@ These modules are third-party open-source utilities I adapted, bugfixed, or exte
 ```luau
 --!strict
 
-local LuauSystems = require(game:GetService('ReplicatedStorage'):WaitForChild('LuauSystems'));
+local Luau = require(game:GetService('ReplicatedStorage'):WaitForChild('Luau'));
 
-local DataConstructor = LuauSystems.Utility.DataConstructor;
-local ObbyMapGenerator = LuauSystems.Generators.ObbyMapGenerator;
-local PerformanceHUD = LuauSystems.Interface.PerformanceHUD;
+local DataConstructor = Luau.Utility.DataConstructor;
+local ObbyMapGenerator = Luau.Generators.ObbyMapGenerator;
+local PerformanceHUD = Luau.Interface.PerformanceHUD;
 
 local PlayerState = DataConstructor.new({
 	Coins = 0,

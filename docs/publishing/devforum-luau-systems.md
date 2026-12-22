@@ -1,22 +1,22 @@
 <!--
   PUBLISH CHECKLIST (LOCAL DRAFT - DO NOT POST YET):
-  1. Push C:\Dev\Luau-Systems to https://github.com/ervum/Luau-Systems
-  2. Export LuauSystems.rbxm for optional Creator Store mirror
+  1. Push C:\Dev\Luau to https://github.com/ervum/Luau
+  2. Export Luau.rbxm for optional Creator Store mirror
   3. Record 2 short 15-25s Studio clips (ObbyMapGenerator + WindowManager/PerformanceHUD) and attach below
   Target category: #resources:community-resources
 -->
 
-# [Open Source] Luau-Systems: Window Manager, Seeded Obby/Terrain Generators & Strict OOP Utility Suite
+# [Open Source] Luau: Window Manager, Seeded Obby/Terrain Generators & Strict OOP Utility Suite
 
 Hey everyone, I pulled together, cleaned up, and decoupled the systems I originally wrote across a few of my unreleased Roblox projects into one standalone `--!strict` Luau pack. Everything uses explicit relative `require(...)` calls with zero `_G` globals, so you can drop the folder into `ReplicatedStorage` via Rojo (`default.project.json`) or [Silicon](https://create.roblox.com/store/asset/130303466729127) and use whatever pieces you need.
 
 ## Links
-- **GitHub:** https://github.com/ervum/Luau-Systems *(ready locally, pending push before publishing)*
+- **GitHub:** https://github.com/ervum/Luau
 - **Portfolio:** https://github.com/ervum
 
 ---
 
-## What is in the repo (68 `.luau` files, ~9.7k lines)
+## What is in the repo (69 `.luau` files, ~9.8k lines)
 
 ### 1. Interface (`src/Interface/`)
 - **WindowManager** (upgraded OOP `GUIManager`):
@@ -34,7 +34,7 @@ Hey everyone, I pulled together, cleaned up, and decoupled the systems I origina
 - **`Serializer` & `DataConstructor`**: Recursive Roblox DataType encoder/decoder (`Vector3`, `Vector2`, `CFrame`, `Color3`, `UDim2`, `UDim`, `BrickColor`, `NumberRange`, `Rect`, `EnumItem`, `ColorSequence`, `NumberSequence`) + reactive dot-path state container (`:Get`, `:Set`, `:Increment`, `:OnChanged`, `:Reset`, `:Serialize`).
 - **`Pulse`**: `RunService` loop scheduler (`Heartbeat`, `Stepped`, `RenderStepped`, `BindToRenderStep`) returning an OOP `PulseHandle` (`:Stop`, `:Await`, `:IsRunning`, `:GetElapsed`) with timeouts and optional delta-time forwarding.
 - **`Table/` (12 modules + index)**: `Cloner` (cycle-safe), `Comparer`, `Counter`, `Expander`, `Filler`, `Finder`, `Flattener` (non-destructive), `Merger`, `Modifier` (`{SELF}` expressions), `Returner`, `Shuffler`, `Unpacker`.
-- **`Math/` & `Instances/`**: `NumberManager` (Bernstein/Bezier curves, abbreviation/deabbreviation, `ToOrdinal`, factorial up to `170!`), seeded `Randomizer.CreateSeeded(Seed)`, `Debouncer` (`os.clock()`), and typed cursor/viewport `Raycast`.
+- **`Math/` & `Instances/`**: `NumberManager` (Bernstein/Bezier curves, abbreviation/deabbreviation, `ToOrdinal`, factorial up to `170!`), seeded `Randomizer.CreateSeeded(Seed)`, `Debouncer` (`os.clock()`), respawn-safe `GetPlayer`, and typed cursor/viewport `Raycast`.
 
 ### 3. Seeded Generators (`src/Generators/`)
 - **`ObbyMapGenerator`**: Generates `StraightPath`, `AltitudeSquares`, and `MultiPlatform` courses deterministically from a seed, checking 3D rotated AABBs plus vertical drop-skip corridors before committing any stage so later stages do not overlap or generate underneath earlier drop zones. Includes integrated checkpoint binding and cooldown-guarded `:Reset()`.
@@ -52,8 +52,8 @@ Hey everyone, I pulled together, cleaned up, and decoupled the systems I origina
 ```luau
 --!strict
 
-local LuauSystems = require(game:GetService('ReplicatedStorage'):WaitForChild('LuauSystems'));
-local DataConstructor = LuauSystems.Utility.DataConstructor;
+local Luau = require(game:GetService('ReplicatedStorage'):WaitForChild('Luau'));
+local DataConstructor = Luau.Utility.DataConstructor;
 
 local PlayerState = DataConstructor.new({
 	Coins = 0,
@@ -75,8 +75,8 @@ local JSONSnapshot: string = PlayerState:SerializeJSON();
 ```luau
 --!strict
 
-local LuauSystems = require(game:GetService('ReplicatedStorage'):WaitForChild('LuauSystems'));
-local ObbyMapGenerator = LuauSystems.Generators.ObbyMapGenerator;
+local Luau = require(game:GetService('ReplicatedStorage'):WaitForChild('Luau'));
+local ObbyMapGenerator = Luau.Generators.ObbyMapGenerator;
 
 local Generator = ObbyMapGenerator.new({
 	Seed               = 8412,
@@ -92,10 +92,10 @@ local MapFolder: Folder = Generator:Generate();
 --!strict
 
 local Players = game:GetService('Players');
-local LuauSystems = require(game:GetService('ReplicatedStorage'):WaitForChild('LuauSystems'));
+local Luau = require(game:GetService('ReplicatedStorage'):WaitForChild('Luau'));
 
-local WindowManager = LuauSystems.Interface.WindowManager;
-local PerformanceHUD = LuauSystems.Interface.PerformanceHUD;
+local WindowManager = Luau.Interface.WindowManager;
+local PerformanceHUD = Luau.Interface.PerformanceHUD;
 
 local PlayerGui: Instance = (Players.LocalPlayer :: Player):WaitForChild('PlayerGui');
 local HUD = PerformanceHUD.new(PlayerGui, { StartVisible = true });

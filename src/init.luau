@@ -48,6 +48,7 @@ return {
 		Instances       = {
 			Creator   = require(InstancesFolder:FindFirstChild('Creator') :: ModuleScript),
 			Debouncer = require(InstancesFolder:FindFirstChild('Debouncer') :: ModuleScript),
+			GetPlayer = require(InstancesFolder:FindFirstChild('GetPlayer') :: ModuleScript),
 			Raycast   = require(InstancesFolder:FindFirstChild('Raycast') :: ModuleScript),
 		},
 		Math            = {

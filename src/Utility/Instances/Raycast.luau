@@ -2,9 +2,11 @@
 
 ---> Typed raycast helper expanded from Ervum's standalone mouse raycaster to support both cursor and screen-point casts.
 
-local UtilityFolder: Instance = (script.Parent :: Instance).Parent :: Instance;
+local InstancesFolder: Instance = script.Parent :: Instance;
+local UtilityFolder: Instance = InstancesFolder.Parent :: Instance;
 local SharedFolder: Instance = (UtilityFolder.Parent :: Instance):FindFirstChild('Shared') :: Instance;
 local Services = require(SharedFolder:FindFirstChild('Services') :: ModuleScript);
+local GetPlayer = require(InstancesFolder:FindFirstChild('GetPlayer') :: ModuleScript);
 
 
 
@@ -65,17 +67,15 @@ function Raycast.FromScreenPoint(ScreenX: number, ScreenY: number, Targets: { [n
 end
 
 function Raycast.CastMouse(Targets: { [number?]: Instance }?, RaycastSize: number?): (boolean, RaycastResult?)
-	local LocalPlayer: Player? = (P.LocalPlayer);
-	local ActiveCamera: Camera? = (WS.CurrentCamera);
+	local _: Player, Character: Model, _Humanoid: Humanoid, _RootPart: BasePart, PlayerMouse: Mouse?, ActiveCamera: Camera? = GetPlayer();
 
-	if (not LocalPlayer or not ActiveCamera) then
+	if (not PlayerMouse or not ActiveCamera) then
 		return false, nil;
 	end
 
-	local Mouse: Mouse = LocalPlayer:GetMouse();
 	local MaxDistance: number = RaycastSize or 1000.0;
 	local Origin: Vector3 = (ActiveCamera.CFrame.Position);
-	local TargetPosition: Vector3 = (Mouse.Hit.Position);
+	local TargetPosition: Vector3 = (PlayerMouse.Hit.Position);
 	local Delta: Vector3 = (TargetPosition - Origin);
 
 	if ((Delta.Magnitude) <= 0.0001) then
@@ -84,7 +84,7 @@ function Raycast.CastMouse(Targets: { [number?]: Instance }?, RaycastSize: numbe
 
 	local Direction: Vector3 = ((Delta.Unit) * MaxDistance);
 
-	return Raycast.CastRay(Origin, Direction, Targets, nil);
+	return Raycast.CastRay(Origin, Direction, Targets, { Character });
 end
 
 
