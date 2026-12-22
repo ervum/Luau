@@ -40,11 +40,11 @@ All modules compile under `--!strict` and resolve dependencies explicitly via re
 
 ### `src/Adapted/` (Credited Third-Party Modules Modified by Ervum)
 These modules are third-party open-source utilities I adapted, bugfixed, or extended for my games. Original authors are credited below and at the top of each file:
-- `HugeInteger.luau` — Adapted from `bigint.lua` by [empyreuma](https://github.com/empyreuma/bigint.lua) (human-readable powers by `123eee555`). Added bounded `BigInt.random()`, fixed inverted validation guards, decoupled `_G`, and typed for `--!strict`.
-- `Cacher.luau` — Adapted from `Cacher` (formerly `Dispeller`) by ToldFable. Fixed `__index`/`__newindex` metamethod keys and added standalone cache folder creation.
-- `ViewportFitter.luau` — Adapted from `ViewportModel` by EgoMoose. Added direct `BasePart` support alongside `Model` bounding boxes and strict Luau typing.
-- `DebrisGobbler.luau` & `BinaryHeap.luau` — Adapted from `DebrisGobbler` by `verret001`. Fixed `ExpiryReferences` cleanup key lookup and added strict typing.
-- `Typewriter.luau` — Grapheme-safe typewriter with `LocalizationService` lookup and HTML tag stripping.
+- `HugeInteger.luau`: Adapted from `bigint.lua` by [empyreuma](https://github.com/empyreuma/bigint.lua) (human-readable powers by `123eee555`). Added bounded `BigInt.random()`, fixed inverted validation guards, decoupled `_G`, and typed for `--!strict`.
+- `Cacher.luau`: Adapted from `Cacher` (formerly `Dispeller`) by ToldFable. Fixed `__index`/`__newindex` metamethod keys and added standalone cache folder creation.
+- `ViewportFitter.luau`: Adapted from `ViewportModel` by EgoMoose. Added direct `BasePart` support alongside `Model` bounding boxes and strict Luau typing.
+- `DebrisGobbler.luau` & `BinaryHeap.luau`: Adapted from `DebrisGobbler` by `verret001`. Fixed `ExpiryReferences` cleanup key lookup and added strict typing.
+- `Typewriter.luau`: Grapheme-safe typewriter with `LocalizationService` lookup and HTML tag stripping.
 
 ## Quick Example
 
@@ -75,4 +75,4 @@ Generator:Generate();
 
 ## License
 
-MIT License — Yeryos Camún (Ervum), 2026. See [LICENSE](LICENSE) (third-party modules in `src/Adapted/` retain their original attributions).
+MIT License, Yeryos Camún (Ervum), 2026. See [LICENSE](LICENSE) (third-party modules in `src/Adapted/` retain their original attributions).
