@@ -22,7 +22,7 @@ What I build regularly:
 - Custom Roblox Studio external tooling (Silicon: Python HTTP long-polling two-way Luau + DataModel sync daemon)
 
 Recent open-source proof:
-- Luau: 69 strict Luau modules (~9.8k lines) with zero _G dependencies and credited third-party adaptations
+- Luau: 93 strict Luau modules (~19.9k lines) in Silicon DataModel format (`Game/`) with unified `Library` lazy-loading, server/client Bootstrappers, zero `_G` globals, and credited third-party adaptations
 - Silicon: Published Roblox Creator Store plugin (ID 130303466729127) & open-source CLI daemon
 
 Rates & availability: Available 20-35 hrs/week. Preferred rails: PayPal, US bank transfer (DolarApp), or crypto.
@@ -39,13 +39,13 @@ Rates & availability: Available 20-35 hrs/week. Preferred rails: PayPal, US bank
 - **Role:** Sole Developer / Architecture Refactor
 - **Description:**
 ```
-Extracted, bugfixed, and decoupled 69 --!strict Luau modules from previous Roblox Studio games into a standalone modular codebase with zero _G globals.
+Extracted, bugfixed, and expanded 93 --!strict Luau modules (~19.9k lines) into a modular Roblox Studio DataModel architecture with unified Library lazy-loading and zero _G globals.
 
 Highlights:
-- WindowManager (OOP GUI manager): cursor-offset dragging, viewport-aware resizing, double-click default reset, fixed parallax backgrounds, and drag-to-open bottom-peek proximity drawers.
-- Seeded Procedural Generators: ObbyMapGenerator (3D AABB + vertical drop-skip corridor checks so later stages cannot spawn below earlier ones) and multi-octave fBm TerrainGenerator with frame-budgeted chunk yielding.
-- Core OOP Utilities & Persistence: Signal, Janitor, Promiser, DataType Serializer, reactive DataConstructor, Pulse RunService scheduler, GetPlayer + Raycast helpers, and DatabaseManager with exponential-backoff UpdateAsync + DataStore Versioning helpers.
-- Third-party modules cleanly separated in src/Adapted/ with original author credits (HugeInteger, Cacher, ViewportFitter, DebrisGobbler, Typewriter).
+- Interface Suite: OOP WindowManager (per-window Janitor, Pulse dragging/resizing, parallax backgrounds, bottom-peek proximity drawers), DeclarativeUI reactive framework (Atoms/Computed/Effects), PerformanceHUD, InputManager, and Bezier VFX cutscenes.
+- Networking, Lifecycle & Gameplay: Schema-validated Blink networking, Replicator delta sync, ECS world, finite StateMachine, Observer suite, SpatialCaster swept hitboxes, and session-locked ProfileManager with MessagingService handoff + DataStore Versioning rollback.
+- Seeded Procedural Generators: ObbyMapGenerator (3D AABB + vertical drop-skip corridor checks) and multi-octave fBm TerrainGenerator with frame-budgeted chunk yielding.
+- Third-party modules cleanly separated in Library/Adapted/ with original author credits (HugeInteger, Cacher, ViewportFitter, DebrisGobbler, BinaryHeap).
 ```
 - **Link:** `https://github.com/ervum/Luau`
 
@@ -65,9 +65,9 @@ Wrote the core Python HTTP server and Luau sync logic by hand; later expanded ri
 
 ## 3. Roblox Creator Store Packaging Checklist
 1. Open an empty baseplate in Roblox Studio.
-2. Start Silicon (`python Silicon.py Import -p "C:\Dev\Luau"`) OR open Rojo (`default.project.json`) so `ReplicatedStorage.Luau` builds cleanly with all 69 `ModuleScript`s.
+2. Start Silicon (`python Silicon.py Import -p "C:\Dev\Luau\Game"`) so `ReplicatedStorage.Library`, `ServerScriptService`, and `StarterPlayer` build cleanly with all 93 strict modules.
 3. Verify zero script errors in Studio Script Analysis / Output with `--!strict` enabled.
-4. Right-click `Luau` -> **Save to Roblox...** -> distribute as free model/package linking `https://github.com/ervum/Luau` and the DevForum post URL.
+4. Right-click `Library` -> **Save to Roblox...** -> distribute as free model/package linking `https://github.com/ervum/Luau` and the DevForum post URL.
 
 ---
 

@@ -1,0 +1,40 @@
+ClassName: ScreenGui
+Properties:
+  Enabled: true
+  SafeAreaCompatibility:
+  - - SafeAreaCompatibility
+    - FullscreenExtension
+  - 9
+  SelectionBehaviorLeft:
+  - - SelectionBehavior
+    - Escape
+  - 9
+  ResetOnSpawn: false
+  IgnoreGuiInset: false
+  AutoLocalize: true
+  SelectionGroup: false
+  SelectionBehaviorRight:
+  - - SelectionBehavior
+    - Escape
+  - 9
+  ClipToDeviceSafeArea: true
+  ZIndexBehavior:
+  - - ZIndexBehavior
+    - Global
+  - 9
+  DisplayOrder: 0
+  SelectionBehaviorDown:
+  - - SelectionBehavior
+    - Escape
+  - 9
+  SelectionBehaviorUp:
+  - - SelectionBehavior
+    - Escape
+  - 9
+  Archivable: true
+  ScreenInsets:
+  - - ScreenInsets
+    - CoreUISafeInsets
+  - 9
+Attributes: []
+Tags: []

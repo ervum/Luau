@@ -1,0 +1,10 @@
+ClassName: StarterGui
+Properties:
+  ShowDevelopmentGui: true
+  Archivable: true
+  ScreenOrientation:
+  - - ScreenOrientation
+    - Sensor
+  - 9
+Attributes: []
+Tags: []

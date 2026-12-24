@@ -1,61 +1,71 @@
 # Luau
 
-Modular `--!strict` Luau systems I originally wrote across several Roblox Studio projects, cleaned up, decoupled from `_G`, bugfixed, and packaged as standalone reusable modules.
+Modular `--!strict` Luau game framework, runtime utilities, UI systems, and procedural generators for Roblox Studio, exported in [Silicon](https://github.com/ervum/Silicon) DataModel format (`Game/`).
 
-All modules compile under `--!strict` and resolve dependencies explicitly via relative `require(...)` without global state (`_G`). You can drop `src/` directly into `ReplicatedStorage.Luau` via Rojo (`default.project.json`) or [Silicon](https://github.com/ervum/Silicon).
+All library modules resolve dependencies cleanly through `ReplicatedStorage/Library` with zero `_G` globals, pairing server-authoritative Services and client Controllers via prioritized `Bootstrapper` lifecycles.
 
-## What's Inside
+## Setup (via Silicon)
 
-### `src/Interface/`
-- **WindowManager** (`WindowManager.luau`): OOP window manager upgraded from `GUIManager`. Supports per-window `Janitor` lifecycles, ZIndex layering, viewport-aware resizing, cursor-offset dragging, **double-click drag handle to reset defaults**, **mouse-driven parallax background** (fixed `Vector2` mutation crash), and **drag-to-open bottom-peek Proximity drawers**.
-- **PerformanceHUD** (`PerformanceHUD.luau`): Compact top-center client pill tracking rolling-window `FPS` and live server `Ping` (`ms`) with threshold colors.
-- **VFX** (`VFX.luau`) & **TweenManager** (`TweenManager.luau`): Bezier-smoothed camera cutscenes using orthonormalized `CFrame.lookAt` on `RenderStepped` with saved/restored `CameraType`, `Promiser` cancellation, screen/instance shake, and weak-keyed GUI tween caches.
-- **ProximityController** (`ProximityController.luau`): `CollectionService`-tagged region listener triggering bottom-peek drawers, song crossfades, and zone location banners.
+1. Install and run [Silicon](https://github.com/ervum/Silicon) ([Creator Store plugin `130303466729127`](https://create.roblox.com/store/asset/130303466729127)):
+   ```bash
+   python Silicon.py Import -p "C:\Dev\Luau\Game"
+   ```
+2. Or drag any folder under `Game/ReplicatedStorage/Library/` into an existing place—each module uses `--!strict` Luau and clean DataModel metadata (`Properties.yaml`).
 
-### `src/Utility/`
-- **Core OOP Primitives**:
-  - `Signal.luau`: Coroutine-reusing signal class (`:Connect`, `:Once`, `:Wait`, `:Fire`, `:DisconnectAll`).
-  - `Janitor.luau`: Cleanup tracker handling instances, connections, threads, functions, and destroyable objects with `:LinkToInstance`.
-  - `Promiser.luau`: Luau Promise implementation (`.new`, `.try`, `.resolve`, `.reject`, `.delay`, `.all`, `.race`, `:andThen`, `:catch`, `:finally`, `:await`, `:cancel`).
-  - `Serializer.luau`: Recursive table + Roblox DataType encoder/decoder (`Vector3`, `Vector2`, `CFrame`, `Color3`, `UDim2`, `UDim`, `BrickColor`, `NumberRange`, `Rect`, `EnumItem`, `ColorSequence`, `NumberSequence`, JSON).
-  - `DataConstructor.luau`: Reactive data container built over `Table/*`, `Signal`, `Janitor`, and `Serializer` with dot-path `:Get`, `:Set`, `:Increment`, `:OnChanged`, `:Reset`, and `:Serialize`.
-- **Scheduler, Error Handling & Helpers**:
-  - `Functions/Pulse.luau`: Frame-budgeted `RunService` scheduler (`Heartbeat`, `Stepped`, `RenderStepped`, `BindToRenderStep`) returning an OOP `PulseHandle` (`:Stop`, `:Await`, `:IsRunning`, `:GetElapsed`).
-  - `Functions/Blunderer.luau`, `Benchmarker.luau`, `Caller.luau`, `Ensurer.luau`, `Wrapper.luau`.
-  - `Math/NumberManager.luau` & `Math/Randomizer.luau`: Bernstein/Bezier interpolation, number abbreviation/deabbreviation, `ToOrdinal`, factorial up to `170!`, and seeded `Randomizer.CreateSeeded(Seed)`.
-  - `Instances/GetPlayer.luau`, `Raycast.luau`, `Debouncer.luau`, `Creator.luau`: Respawn-safe player/character/mouse/camera tuple resolver (`GetPlayer`), typed cursor & viewport `Raycast`, `os.clock()` cooldown tracker, and recycled instance helper.
-  - `Miscellaneous/Checker.luau`, `Padder.luau`, `Printer.luau`.
-  - `Table/` (12 modules + index): `Cloner`, `Comparer`, `Counter`, `Expander`, `Filler`, `Finder`, `Flattener`, `Merger`, `Modifier`, `Returner`, `Shuffler`, `Unpacker`.
-  - `Constructor/` + `PlayerClass/`: Dynamic object wrapper (`Deconstruct`, `SafeDeconstruct`, `Reconstruct`) and `ServerPlayerClass` / `ClientPlayerClass` / `SharedPlayerClass`.
+---
 
-### `src/Generators/`
-- **ObbyMapGenerator** (`ObbyMapGenerator.luau`): Seeded stage/obstacle generator (`StraightPath`, `AltitudeSquares`, `MultiPlatform`) with 3D rotated AABB and vertical drop-skip corridor checks so later stages cannot generate underneath earlier stages' drop paths, plus integrated checkpoint respawn binding and rate-limited `:Reset`.
-- **TerrainGenerator** (`TerrainGenerator.luau`): Seeded multi-octave fractal Brownian motion (`math.noise`) grid terrain generator with Sand/Grass/Rock/Snow biome thresholds and frame-budgeted chunk yielding.
+## Architecture (`Game/`, 93 `.luau` files, ~19.9k lines)
 
-### `src/Gameplay/`
-- **DatabaseManager** (`DatabaseManager.luau`): Retry-backoff DataStore wrapper using atomic `UpdateAsync`, non-mutating default clones, and native Roblox DataStore Versioning helpers (`:ListVersions`, `:GetVersion`, `:RestoreVersion`).
-- **DataManager** (`DataManager.luau`): Leave-safe player cache lifecycle, strict all-key allowlist validation for client updates, and hardened welcome badge awards (`GetBadgeInfoAsync` enabled check + `UserHasBadgeAsync` + `AwardBadge`).
-- **SummonService** (`SummonService.luau`): Luck-weighted multi-summon service with per-player rate limiting and integer bounds checks.
-- **IngredientsSpawnerService** (`IngredientsSpawnerService.luau`), **CodesService** (`CodesService.luau`), **SoftShutdownService** (`SoftShutdownService.luau`), and **DayCycleService** (`DayCycleService.luau`).
+### `Game/ReplicatedStorage/Library/`
+Core loader (`Source.shared.luau`, 708 lines): unified lazy-loading module, communication, `Instance`, `CollectionService` tag, and GUI locator (`Library.Module.*`, `Library.Communication.*`, `Library.Instance.*`, `Library.Tagged.*`, `Library.GUI.*`).
 
-### `src/Adapted/` (Credited Third-Party Modules Modified by Ervum)
-These modules are third-party open-source utilities I adapted, bugfixed, or extended for my games. Original authors are credited below and at the top of each file:
-- `HugeInteger.luau`: Adapted from `bigint.lua` by [empyreuma](https://github.com/empyreuma/bigint.lua) (human-readable powers by `123eee555`). Added bounded `BigInt.random()`, fixed inverted validation guards, decoupled `_G`, and typed for `--!strict`.
-- `Cacher.luau`: Adapted from `Cacher` (formerly `Dispeller`) by ToldFable. Fixed `__index`/`__newindex` metamethod keys and added standalone cache folder creation.
-- `ViewportFitter.luau`: Adapted from `ViewportModel` by EgoMoose. Added direct `BasePart` support alongside `Model` bounding boxes and strict Luau typing.
-- `DebrisGobbler.luau` & `BinaryHeap.luau`: Adapted from `DebrisGobbler` by `verret001`. Fixed `ExpiryReferences` cleanup key lookup and added strict typing.
-- `Typewriter.luau`: Grapheme-safe typewriter with `LocalizationService` lookup and HTML tag stripping.
+- **`Interface/` (8 modules):**
+  - `WindowManager`: OOP window manager with per-window `Janitor` cleanup, `Pulse` dragging/resizing, parallax backgrounds, bottom-peek proximity drawers, `SoundManager` clicks, and `Typewriter` text effects.
+  - `DeclarativeUI`: Fine-grained reactive UI framework (`Atom`, `Computed`, `Effect`, `Show`, `ForEach`).
+  - `InputManager`: Action-based cross-platform input layer for keyboard, gamepad, mobile touch buttons, tap/hold detection, and rebinding.
+  - `PerformanceHUD`: Top-center client performance pill displaying rolling-window FPS and live server Ping.
+  - `ProximityController`: `Observer`-driven continuous distance peek/auto-open UI & zone audio controller.
+  - `SoundManager`: `SoundGroup` bus mixer with 2D/3D one-shots, pitch jitter, `DebrisGobbler` cleanup, and music crossfading.
+  - `TweenManager`: GUI tween utilities with `Offset`-preserving resizing and cancellable wiggles.
+  - `VFX`: Promise-backed camera/instance `Shake` and Bezier `Cutscene` controller.
+
+- **`Utility/` (21 modules across core primitives, functions, instances, math & tables):**
+  - **Architecture & State:** `Blink` (schema-validated, rate-limited, buffer-capable networking), `Bootstrapper` (prioritized `Initialize`/`Start` + `BindToClose`), `DataConstructor` (reactive dot-path typed state container), `ECS` (Entity-Component-System world with smallest-store query intersection), `Observer` (self-cleaning tag/player/character/attribute/property/child observers), `Promiser` (cancellable Promises with `Race`/`All`/`AllSettled`), `Replicator` (`Heartbeat`-batched delta state sync), `Serializer` (lossless Roblox DataType + JSON codec), `Signal` (pooled coroutine linked-list signal), `StateMachine` (typed FSM with guarded transitions), `Janitor` (lifecycle cleanup), and `Table` (776-line consolidated PascalCase deep clone/compare/freeze/merge/dot-path/flatten/expand/shuffle library).
+  - **Functions & Runtime:** `Benchmarker` (warmup + sparse-arg micro-benchmarker), `Blunderer` (protected calls with sparse nil preservation), `Ensurer` (typed assertions & rules), `Pulse` (`RunService` interval/timeout/`RenderStep` scheduler), `Logger`, `Typewriter` (grapheme-safe typewriting, fuzzy matching, localization).
+  - **Instances & Math:** `Debouncer` (`os.clock()` cooldown tracker), `GetPlayer`, `SpatialCaster` (raycasts, cursor/screen casts, AoE detection, and swept-hitbox melee engine), and `Mathematics` (combinatorics, Bezier interpolation, formatting, durations, seeded `Random.new()` streams).
+
+- **`Gameplay/` (6 modules):**
+  - `ProfileManager`: Session-locked DataStore persistence with `MessagingService` lock handoff, DataStore Versioning rollback, `Pulse` autosave, and `BadgeService` awards.
+  - `CodesService`, `DayCycleService`, `RegionSpawnerService`, `SoftShutdownService`, `SummonService`.
+
+- **`Generators/` (2 modules):**
+  - `ObbyMapGenerator`: Seeded procedural obby generator with 3D bounding-box and vertical drop-skip corridor checks, `Cacher` construction, and `Observer`-managed checkpoints.
+  - `TerrainGenerator`: Seeded multi-octave fBm (`math.noise`) grid terrain generator with configurable biomes and cancellation-safe batching.
+
+- **`Shared/` (27 modules):**
+  - `Services` (lazy service locator), `Constants/` (`CoordinateFrames`, `Dimensions`, `NumberNames`, `NumberOrdinals`, `NumberSuffixes`, `Settings`, `TimeSuffixes`), and `Gameplay/` typed schemas (`Codes`, `DatabaseName`, `Inventory/*`, `Player/*`, `Universe/*`).
+
+- **`Adapted/` (5 credited third-party modules modified by Ervum):**
+  - `HugeInteger` (adapted from `bigint.lua` by `empyreuma` + `123eee555`), `Cacher` (by `ToldFable`), `ViewportFitter` (`ViewportModel` by `EgoMoose`), and `DebrisGobbler` + `BinaryHeap` (by `verret001`). Original authors are credited at the top of each file.
+
+### `Game/ServerScriptService/` & `Game/StarterPlayer/`
+- **Server (`ServerScriptService/`):** `ServerBootstraper` (registers `Blink` session middleware + boots services) and `Services/` (`DataService`, `SoftShutdownRunner`, `SummonServerService`, `WorldLoaderService`).
+- **Client (`StarterPlayer/StarterPlayerScripts/`):** `ClientBootstrapper` and 9 `Controllers/` (`AudioController`, `ClientDataController`, `InterfaceController`, `OverheadController`, `SprintController`, `TargetSelectionController`, `WorldAnimationController`, `WorldVisualController`, `ZoneController`).
+- **Place Audio & Visual Utilities:** `Game/ReplicatedStorage/GameAudio` (+ `GameAudioClient`) includes Roblox Studio's `GameAudio v2` mixer utility (`Sean Varah`), and `Game/StarterGui/Interface/Wind_` includes community `WindLines` client visuals wired into `WorldVisualController`.
+
+---
 
 ## Quick Example
 
 ```luau
 --!strict
 
-local Luau = require(game:GetService('ReplicatedStorage'):WaitForChild('Luau'));
+local ReplicatedStorage = game:GetService('ReplicatedStorage');
+local Library = require(ReplicatedStorage:WaitForChild('Library'));
 
-local DataConstructor = Luau.Utility.DataConstructor;
-local ObbyMapGenerator = Luau.Generators.ObbyMapGenerator;
-local PerformanceHUD = Luau.Interface.PerformanceHUD;
+local DataConstructor = Library.Module.DataConstructor;
+local ObbyMapGenerator = Library.Module.ObbyMapGenerator;
+local PerformanceHUD = Library.Module.PerformanceHUD;
 
 local PlayerState = DataConstructor.new({
 	Coins = 0,
@@ -75,4 +85,4 @@ Generator:Generate();
 
 ## License
 
-MIT License, Yeryos Camún (Ervum), 2026. See [LICENSE](LICENSE) (third-party modules in `src/Adapted/` retain their original attributions).
+MIT License, Yeryos Camún (Ervum), 2026. See [LICENSE](LICENSE) (third-party modules in `Game/ReplicatedStorage/Library/Adapted/`, `GameAudio`, and `Wind_` retain their original attributions).

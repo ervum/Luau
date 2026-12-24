@@ -1,0 +1,7 @@
+ClassName: ModuleScript
+Properties:
+  Archivable: true
+Attributes:
+  GameAudioVersion: 5
+  SkillLibrary: game-audio/GameAudio
+Tags: []

@@ -1,0 +1,48 @@
+--!strict
+
+---> Single server entry point registering Blink security middleware and booting all Services via Bootstrapper.
+
+local ReplicatedStorage = game:GetService('ReplicatedStorage');
+local ServerScriptService = game:GetService('ServerScriptService');
+
+local Library = require(ReplicatedStorage.Library);
+local ServicesFolder = ServerScriptService:WaitForChild('Services');
+
+local Bootstrapper = Library.Module.Bootstrapper;
+local Blink = Library.Module.Blink;
+local Logger = Library.Module.Logger;
+
+local DataService = require(ServicesFolder:WaitForChild('DataService'));
+local SoftShutdownRunner = require(ServicesFolder:WaitForChild('SoftShutdownRunner'));
+local SummonServerService = require(ServicesFolder:WaitForChild('SummonServerService'));
+local WorldLoaderService = require(ServicesFolder:WaitForChild('WorldLoaderService'));
+
+local ProfileRequiredEndpoints: { [string]: boolean } = {
+	SetDataFromClient = true,
+	Summon            = true,
+};
+
+
+
+local function ValidateSessionMiddleware(Sender: Player, EndpointName: string, _Payload: { any }): (boolean)
+	if ProfileRequiredEndpoints[EndpointName] and not DataService.GetProfile(Sender) then
+		Logger.Warn(`Blocked '{EndpointName}' from {Sender.Name}: profile not loaded.`, 'ServerBootstrap');
+
+		return false;
+	end
+
+	return true;
+end
+
+
+
+Blink.Use(ValidateSessionMiddleware);
+
+Bootstrapper.RegisterList({
+	DataService,
+	SoftShutdownRunner,
+	SummonServerService,
+	WorldLoaderService,
+});
+
+Bootstrapper.Boot();

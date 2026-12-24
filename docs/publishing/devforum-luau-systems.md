@@ -6,54 +6,55 @@
   Target category: #resources:community-resources
 -->
 
-# [Open Source] Luau: Window Manager, Seeded Obby/Terrain Generators & Strict OOP Utility Suite
+# [Open Source] Luau: Window Manager, DeclarativeUI, Blink Networking, Seeded Generators & Strict OOP Framework
 
-Hey everyone, I pulled together, cleaned up, and decoupled the systems I originally wrote across a few of my unreleased Roblox projects into one standalone `--!strict` Luau pack. Everything uses explicit relative `require(...)` calls with zero `_G` globals, so you can drop the folder into `ReplicatedStorage` via Rojo (`default.project.json`) or [Silicon](https://create.roblox.com/store/asset/130303466729127) and use whatever pieces you need.
+Hey everyone, I pulled together, cleaned up, and expanded the systems I originally wrote across my Roblox projects into one standalone `--!strict` Luau architecture exported in [Silicon](https://github.com/ervum/Silicon) DataModel format (`Game/`, Creator Store plugin [`130303466729127`](https://create.roblox.com/store/asset/130303466729127)). Everything resolves cleanly through `ReplicatedStorage/Library` with zero `_G` globals, `ServerBootstraper`/`ClientBootstrapper`, and `Properties.yaml` metadata.
 
 ## Links
 - **GitHub:** https://github.com/ervum/Luau
+- **Silicon Sync Plugin:** https://github.com/ervum/Silicon
 - **Portfolio:** https://github.com/ervum
 
 ---
 
-## What is in the repo (69 `.luau` files, ~9.8k lines)
+## What is in the repo (`Game/`, 93 `.luau` files, ~19.9k lines)
 
-### 1. Interface (`src/Interface/`)
-- **WindowManager** (upgraded OOP `GUIManager`):
+### 1. Interface (`Game/ReplicatedStorage/Library/Interface/`)
+- **WindowManager** (942L OOP manager):
   - Per-window `Janitor` lifecycle and ZIndex layering fixes
-  - Cursor-offset dragging + viewport-aware corner resizing (`AbsoluteSize` listener)
-  - Double-click the drag handle to tween `Position`, `Size`, and `UIAspectRatioConstraint` back to defaults
-  - Fixed mouse-driven parallax background (no read-only `Vector2` property crashes)
-  - Drag-to-open bottom-peek drawers for `ProximityController` (window peeks above the bottom edge on zone entry, drags up to snap open, or closes when leaving)
-- **PerformanceHUD**: Compact top-center pill displaying rolling-window FPS and live `Data Ping` (`ms`) with threshold colors.
-- **VFX & TweenManager**: Bezier camera cutscenes on `RenderStepped` using orthonormalized `CFrame.lookAt` (saves/restores `CameraType` and returns a cancellable `Promiser`), screen/instance shake, and weak-keyed GUI tween caches.
-- **ProximityController**: `CollectionService`-tagged region listener with zone audio crossfading and bottom-peek drawers.
+  - `Pulse`-driven cursor-offset dragging + viewport-aware corner resizing
+  - Double-click drag handle to reset defaults + mouse-driven parallax backgrounds
+  - Drag-to-open bottom-peek drawers driven by `ProximityController`, `SoundManager` clicks, and `Typewriter` text effects
+- **DeclarativeUI** (357L): Fine-grained reactive UI framework (`Atom`, `Computed`, `Effect`, `Show`, `ForEach`).
+- **InputManager, PerformanceHUD, SoundManager, TweenManager, VFX, ProximityController**: Cross-platform action input (keyboard/gamepad/touch + rebinding), top-center FPS/Ping HUD pill, `SoundGroup` bus mixer, Bezier camera cutscenes returning cancellable `Promiser`s, and zone audio crossfading.
 
-### 2. Core OOP Utilities (`src/Utility/`)
-- **`Signal`, `Janitor`, `Promiser`**: Coroutine-reusing signals, typed cleanup tracker (`Instance`, `RBXScriptConnection`, `thread`, `function`, destroyable objects), and Promises (`.new`, `.try`, `.delay`, `.all`, `.race`, `:await`, `:cancel`).
-- **`Serializer` & `DataConstructor`**: Recursive Roblox DataType encoder/decoder (`Vector3`, `Vector2`, `CFrame`, `Color3`, `UDim2`, `UDim`, `BrickColor`, `NumberRange`, `Rect`, `EnumItem`, `ColorSequence`, `NumberSequence`) + reactive dot-path state container (`:Get`, `:Set`, `:Increment`, `:OnChanged`, `:Reset`, `:Serialize`).
-- **`Pulse`**: `RunService` loop scheduler (`Heartbeat`, `Stepped`, `RenderStepped`, `BindToRenderStep`) returning an OOP `PulseHandle` (`:Stop`, `:Await`, `:IsRunning`, `:GetElapsed`) with timeouts and optional delta-time forwarding.
-- **`Table/` (12 modules + index)**: `Cloner` (cycle-safe), `Comparer`, `Counter`, `Expander`, `Filler`, `Finder`, `Flattener` (non-destructive), `Merger`, `Modifier` (`{SELF}` expressions), `Returner`, `Shuffler`, `Unpacker`.
-- **`Math/` & `Instances/`**: `NumberManager` (Bernstein/Bezier curves, abbreviation/deabbreviation, `ToOrdinal`, factorial up to `170!`), seeded `Randomizer.CreateSeeded(Seed)`, `Debouncer` (`os.clock()`), respawn-safe `GetPlayer`, and typed cursor/viewport `Raycast`.
+### 2. Core OOP Utilities (`Game/ReplicatedStorage/Library/Utility/`)
+- **`Blink` & `Replicator`**: Schema-validated, rate-limited, buffer-capable networking (`788L`) paired with `Heartbeat`-batched delta replication for `DataConstructor` stores.
+- **`Bootstrapper`, `ECS`, `Observer`, `StateMachine`**: Prioritized server/client boot + `BindToClose` shutdown lifecycle, Entity-Component-System world, self-cleaning attribute/tag/character/child observers, and guarded FSMs.
+- **`Signal`, `Janitor`, `Promiser`, `Serializer`, `DataConstructor`**: Coroutine-reusing signals, typed cleanup tracker, cancellable Promises, lossless Roblox DataType + JSON serializer, and reactive dot-path state container.
+- **`Table` (776L) & `Mathematics` (501L) & `SpatialCaster` (419L)**: Consolidated PascalCase table utilities, combinatorics/Bezier/formatting/seeded RNG, raycasts, and swept-hitbox melee detection.
+- **`Functions/` & `Miscellaneous/`**: `Pulse`, `Blunderer`, `Benchmarker`, `Ensurer`, `Debouncer`, `GetPlayer`, `Logger`, `Typewriter`.
 
-### 3. Seeded Generators (`src/Generators/`)
-- **`ObbyMapGenerator`**: Generates `StraightPath`, `AltitudeSquares`, and `MultiPlatform` courses deterministically from a seed, checking 3D rotated AABBs plus vertical drop-skip corridors before committing any stage so later stages do not overlap or generate underneath earlier drop zones. Includes integrated checkpoint binding and cooldown-guarded `:Reset()`.
-- **`TerrainGenerator`**: Seeded multi-octave fBm (`math.noise`) grid generator with Sand/Grass/Rock/Snow biome thresholds and frame-budgeted chunk yielding so Studio and live servers do not stall.
+### 3. Seeded Generators (`Game/ReplicatedStorage/Library/Generators/`)
+- **`ObbyMapGenerator`**: Seeded `StraightPath`, `AltitudeSquares`, and `MultiPlatform` generator checking 3D rotated AABBs plus vertical drop-skip corridors before committing stages, wired to `Observer` checkpoints and rate-limited `:Reset()`.
+- **`TerrainGenerator`**: Seeded multi-octave fBm (`math.noise`) grid generator with Sand/Grass/Rock/Snow biomes, cancellation-safe batching, and `Cacher` pooling.
 
-### 4. Gameplay Services (`src/Gameplay/`)
-- **`DatabaseManager` & `DataManager`**: Exponential-backoff `UpdateAsync` persistence, native Roblox DataStore Versioning helpers (`:ListVersions`, `:GetVersion`, `:RestoreVersion`), strict all-key client write validation, leave-safe cache cleanup, and hardened welcome badge checks (`GetBadgeInfoAsync` enabled check + `UserHasBadgeAsync` + `AwardBadge`).
-- **`SummonService`, `IngredientsSpawnerService`, `CodesService`, `SoftShutdownService`, `DayCycleService`**: Bugfixed game services with per-player rate limits, fixed `PointToWorldSpace` region math, expiry grace checks, and `ReserveServer`/`TeleportAsync` shutdown flow.
+### 4. Gameplay & Game Architecture (`Library/Gameplay/`, `ServerScriptService/`, `StarterPlayer/`)
+- **`ProfileManager` & `DataService`**: Session-locked DataStore persistence (`MessagingService` lock handoff), native DataStore Versioning rollback, `Pulse` autosave, strict `ClientModifiableData` allowlist validation, and hardened badge checks.
+- **`SummonService`, `RegionSpawnerService`, `CodesService`, `SoftShutdownService`, `DayCycleService`** plus `ServerBootstraper` + 4 server services and `ClientBootstrapper` + 9 client controllers (`InterfaceController`, `TargetSelectionController`, `SprintController`, `ZoneController`, etc.).
 
 ---
 
-## Quick Usage Examples
+## Quick Usage Example
 
-### Reactive Data State (`DataConstructor`)
 ```luau
 --!strict
 
-local Luau = require(game:GetService('ReplicatedStorage'):WaitForChild('Luau'));
-local DataConstructor = Luau.Utility.DataConstructor;
+local ReplicatedStorage = game:GetService('ReplicatedStorage');
+local Library = require(ReplicatedStorage:WaitForChild('Library'));
+
+local DataConstructor = Library.Module.DataConstructor;
+local ObbyMapGenerator = Library.Module.ObbyMapGenerator;
 
 local PlayerState = DataConstructor.new({
 	Coins = 0,
@@ -61,68 +62,20 @@ local PlayerState = DataConstructor.new({
 	Settings = { GFX = true, Music = true },
 });
 
-PlayerState:OnChanged('Stage', function(NewStage: number, OldStage: number?): ()
-	print(`Stage changed from {tostring(OldStage)} to {NewStage}`);
+PlayerState:OnChanged('Stage', function(NewStage: number): ()
+	print(`Reached stage {NewStage}!`);
 end);
 
 PlayerState:Increment('Coins', 25);
-PlayerState:Set('Stage', 2);
 
-local JSONSnapshot: string = PlayerState:SerializeJSON();
-```
-
-### Seeded Anti-Overlap Obby Generation (`ObbyMapGenerator`)
-```luau
---!strict
-
-local Luau = require(game:GetService('ReplicatedStorage'):WaitForChild('Luau'));
-local ObbyMapGenerator = Luau.Generators.ObbyMapGenerator;
-
-local Generator = ObbyMapGenerator.new({
-	Seed               = 8412,
-	StageCount         = 9,
-	DropSkipClearanceY = 12.0,
-});
-
-local MapFolder: Folder = Generator:Generate();
-```
-
-### Draggable Windows + Proximity Peek + FPS/Ping HUD
-```luau
---!strict
-
-local Players = game:GetService('Players');
-local Luau = require(game:GetService('ReplicatedStorage'):WaitForChild('Luau'));
-
-local WindowManager = Luau.Interface.WindowManager;
-local PerformanceHUD = Luau.Interface.PerformanceHUD;
-
-local PlayerGui: Instance = (Players.LocalPlayer :: Player):WaitForChild('PlayerGui');
-local HUD = PerformanceHUD.new(PlayerGui, { StartVisible = true });
-local Manager = WindowManager.new(PlayerGui:WaitForChild('Interface'));
-
-local ShopWindow = Manager:RegisterWindow(PlayerGui:FindFirstChild('ShopWindow', true) :: GuiObject, {
-	Draggable          = true,
-	Resizable          = true,
-	DoubleClickRestore = true,
-	ParallaxBackground = true,
-	ProximityPeek      = true,
-});
-
-ShopWindow:SetProximityPeek(true);
+local Generator = ObbyMapGenerator.new({ Seed = 8412, StageCount = 9 });
+Generator:Generate();
 ```
 
 ---
 
-## Credits & Third-Party Adaptations (`src/Adapted/`)
-I did not write everything from scratch. Every adapted third-party module lives separately inside `src/Adapted/` with attribution at the top of the file:
-- **`HugeInteger.luau`**: Adapted from `bigint.lua` by `empyreuma` (`https://github.com/empyreuma/bigint.lua`, human-readable names contribution by `123eee555`). I added `BigInt.random()`, fixed inverted validation checks in `checkForErrors()`, removed `_G`, and typed it for `--!strict`.
-- **`Cacher.luau`**: Adapted from `Cacher` (formerly `Dispeller`) by `ToldFable`. Fixed `__index`/`__newindex` metamethod keys and added standalone fallback folder creation.
-- **`ViewportFitter.luau`**: Adapted from `ViewportModel` by `EgoMoose`. Added direct `BasePart` support alongside `Model` bounds and strict typing.
-- **`DebrisGobbler.luau` & `BinaryHeap.luau`**: Adapted from `DebrisGobbler` by `verret001`. Fixed `ExpiryReferences` cleanup indexing and added strict typing.
-- **`Typewriter.luau`**: Grapheme-safe typewriter with `LocalizationService` lookup and HTML tag stripping.
+## Credits & Third-Party Modules
+- **`Library/Adapted/`** (explicitly separated & credited at top of each file): `HugeInteger` (`empyreuma` / `123eee555`), `Cacher` (`ToldFable`), `ViewportFitter` (`EgoMoose`), `DebrisGobbler` & `BinaryHeap` (`verret001`).
+- **`ReplicatedStorage/GameAudio`** (`GameAudio v2` by Sean Varah) & **`StarterGui/Interface/Wind_`** (`WindLines` community visual effect).
 
----
-
-## Notes & License
-Released under MIT (third-party modules in `src/Adapted/` keep their original attributions). If you catch any edge cases when dropping individual modules into an existing Rojo project, feel free to reply or open an issue on GitHub once it's live.
+Released under MIT (third-party modules keep their original attributions).

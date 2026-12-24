@@ -1,0 +1,220 @@
+--!strict
+
+---> Automatic server-to-client state replicator syncing DataConstructor stores via Heartbeat-batched delta patches.
+
+local Replicator = { };
+
+
+
+export type ReplicationChannel = {
+	Name:    string,
+	Store:   any,
+	Target:  Player?,
+	Destroy: ((self: ReplicationChannel) -> ()),
+};
+
+
+
+local ReplicatedStorage = game:GetService('ReplicatedStorage');
+local Library = require(ReplicatedStorage.Library);
+
+local Services = Library.Module.Services;
+local DataConstructor = Library.Module.DataConstructor;
+local Blink = Library.Module.Blink;
+local Observer = Library.Module.Observer;
+local Pulse = Library.Module.Pulse;
+local Janitor = Library.Module.Janitor;
+local Signal = Library.Module.Signal;
+local Ensurer = Library.Module.Ensurer;
+
+local RunService = Services.RunService;
+
+local SnapshotEndpoint = Blink.Define({
+	Name   = 'ReplicatorSnapshot',
+	Schema = { 'String', 'Table' },
+});
+
+local DeltaEndpoint = Blink.Define({
+	Name   = 'ReplicatorDelta',
+	Schema = { 'String', 'Table' },
+});
+
+local NilSentinel: string = '{REPLICATOR_NIL}';
+
+local ServerChannels: { [string]: any } = { };
+local ClientStores: { [string]: any } = { };
+local ClientStoreReady = Signal.New();
+local FlushPulseStarted: boolean = false;
+local ClientListening: boolean = false;
+
+
+
+local function EnsureServerFlushLoop(): ()
+	if FlushPulseStarted or not RunService:IsServer() then return end
+
+	FlushPulseStarted = true;
+
+	Pulse.Start({
+		Method = function(): ()
+			for ChannelName: string, ChannelRecord in ServerChannels do
+				if next(ChannelRecord.PendingDeltas) then
+					local DeltaBatch = ChannelRecord.PendingDeltas;
+					ChannelRecord.PendingDeltas = { };
+
+					if ChannelRecord.Target then
+						DeltaEndpoint:FireClient(ChannelRecord.Target, ChannelName, DeltaBatch);
+					else
+						DeltaEndpoint:FireAllClients(ChannelName, DeltaBatch);
+					end
+				end
+			end
+		end,
+		Await      = 0.0,
+		SignalType = 'Heartbeat',
+	});
+
+	Observer.ObservePlayer(function(JoinedPlayer: Player): (() -> ())
+		for ChannelName: string, ChannelRecord in ServerChannels do
+			if (ChannelRecord.Target == nil) or (ChannelRecord.Target == JoinedPlayer) then
+				SnapshotEndpoint:FireClient(JoinedPlayer, ChannelName, ChannelRecord.Store:Snapshot());
+			end
+		end
+
+		return function(): ()
+			for ChannelName: string, ChannelRecord in table.clone(ServerChannels) do
+				if (ChannelRecord.Target == JoinedPlayer) then
+					ChannelRecord:Destroy();
+				end
+			end
+		end;
+	end);
+end
+
+local function EnsureClientListener(): ()
+	if ClientListening or not RunService:IsClient() then return end
+
+	ClientListening = true;
+
+	SnapshotEndpoint:OnClientEvent(function(ChannelName: string, FullSnapshot: { [string]: any }): ()
+		local ExistingStore = ClientStores[ChannelName];
+
+		if ExistingStore then
+			ExistingStore:LoadSerialized(FullSnapshot);
+		else
+			local CreatedStore = DataConstructor.New(FullSnapshot, FullSnapshot);
+			ClientStores[ChannelName] = CreatedStore;
+			ClientStoreReady:Fire(ChannelName, CreatedStore);
+		end
+	end);
+
+	DeltaEndpoint:OnClientEvent(function(ChannelName: string, DeltaBatch: { [string]: any }): ()
+		local TargetStore = ClientStores[ChannelName];
+
+		if not TargetStore then return end
+
+		for DotPath: string, EncodedValue: any in DeltaBatch do
+			local ResolvedValue: any = (EncodedValue == NilSentinel) and nil or EncodedValue;
+			TargetStore:Set(DotPath, ResolvedValue);
+		end
+	end);
+end
+
+
+
+function Replicator.Publish(ChannelName: string, Store: any, TargetPlayer: Player?): (ReplicationChannel)
+	Ensurer.Assert(RunService:IsServer(), 'Replicator.Publish() may only be called on the server.');
+	Ensurer.Rules({
+		{ ChannelName, 'string' },
+		{ Store, 'table' },
+		{ TargetPlayer, 'Player?', 'IsA' },
+	});
+
+	EnsureServerFlushLoop();
+
+	if ServerChannels[ChannelName] then
+		ServerChannels[ChannelName]:Destroy();
+	end
+
+	local ChannelJanitor = Janitor.New();
+
+	local ChannelRecord: any = {
+		Name          = ChannelName,
+		Store         = Store,
+		Target        = TargetPlayer,
+		PendingDeltas = { } :: { [string]: any },
+		_Janitor      = ChannelJanitor,
+	};
+
+	function ChannelRecord:Destroy(): ()
+		if (ServerChannels[ChannelName] == ChannelRecord) then
+			ServerChannels[ChannelName] = nil;
+		end
+
+		ChannelJanitor:Destroy();
+	end
+
+	ChannelJanitor:Add(Store.Changed:Connect(function(DotPath: string, NewValue: any): ()
+		if (DotPath == '*') then
+			ChannelRecord.PendingDeltas = { };
+
+			if TargetPlayer then
+				SnapshotEndpoint:FireClient(TargetPlayer, ChannelName, Store:Snapshot());
+			else
+				SnapshotEndpoint:FireAllClients(ChannelName, Store:Snapshot());
+			end
+
+			return;
+		end
+
+		ChannelRecord.PendingDeltas[DotPath] = (NewValue == nil) and NilSentinel or NewValue;
+	end), 'Disconnect');
+
+	ServerChannels[ChannelName] = ChannelRecord;
+
+	if TargetPlayer then
+		SnapshotEndpoint:FireClient(TargetPlayer, ChannelName, Store:Snapshot());
+	else
+		SnapshotEndpoint:FireAllClients(ChannelName, Store:Snapshot());
+	end
+
+	return ChannelRecord;
+end
+
+function Replicator.GetStore(ChannelName: string): (any?)
+	if RunService:IsClient() then
+		EnsureClientListener();
+
+		return ClientStores[ChannelName];
+	end
+
+	local Record = ServerChannels[ChannelName];
+
+	return Record and Record.Store or nil;
+end
+
+function Replicator.WaitForStore(ChannelName: string, TimeoutSeconds: number?): (any?)
+	Ensurer.Assert(RunService:IsClient(), 'Replicator.WaitForStore() may only be called on the client.');
+	Ensurer.Rules({
+		{ ChannelName, 'string' },
+		{ TimeoutSeconds, 'number?' },
+	});
+
+	EnsureClientListener();
+
+	if ClientStores[ChannelName] then
+		return ClientStores[ChannelName];
+	end
+
+	local Timeout: number = TimeoutSeconds or 15.0;
+	local Deadline: number = (os.clock() + Timeout);
+
+	while not ClientStores[ChannelName] and (os.clock() < Deadline) do
+		task.wait(0.05);
+	end
+
+	return ClientStores[ChannelName];
+end
+
+
+
+return Replicator;

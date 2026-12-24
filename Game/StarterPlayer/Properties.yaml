@@ -1,0 +1,46 @@
+ClassName: StarterPlayer
+Properties:
+  CharacterWalkSpeed: 25.034000396728516
+  EnableMouseLockOption: false
+  CameraMinZoomDistance: 15
+  UserEmotesEnabled: true
+  CharacterMaxSlopeAngle: 89
+  DevComputerCameraMovementMode:
+  - - DevComputerCameraMovementMode
+    - UserChoice
+  - 9
+  HealthDisplayDistance: 0
+  Archivable: true
+  NameDisplayDistance: 0
+  CharacterJumpHeight: 17.500137329101562
+  CharacterJumpPower: 33.01900100708008
+  LoadCharacterAppearance: true
+  CharacterUseJumpPower: false
+  DevCameraOcclusionMode:
+  - - DevCameraOcclusionMode
+    - Zoom
+  - 9
+  LuaCharacterController:
+  - - CharacterControlMode
+    - Default
+  - 9
+  DevTouchMovementMode:
+  - - DevTouchMovementMode
+    - UserChoice
+  - 9
+  DevComputerMovementMode:
+  - - DevComputerMovementMode
+    - UserChoice
+  - 9
+  CameraMaxZoomDistance: 15
+  CameraMode:
+  - - CameraMode
+    - Classic
+  - 9
+  DevTouchCameraMovementMode:
+  - - DevTouchCameraMovementMode
+    - UserChoice
+  - 9
+  AutoJumpEnabled: true
+Attributes: []
+Tags: []

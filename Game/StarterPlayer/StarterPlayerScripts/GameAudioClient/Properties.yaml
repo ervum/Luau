@@ -1,0 +1,7 @@
+ClassName: LocalScript
+Properties:
+  Enabled: true
+  Archivable: true
+Attributes:
+  SkillLibrary: game-audio/GameAudio
+Tags: []
