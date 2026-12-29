@@ -7,9 +7,11 @@ local Library = require(ReplicatedStorage.Library);
 
 local Constructor = Library.Module.Constructor;
 local Services = Library.Module.Services;
+local Registry = Library.Module.Registry;
 local Observer = Library.Module.Observer;
 local Pulse = Library.Module.Pulse;
-local Cacher = Library.Module.Cacher;
+local Stocker = Library.Module.Stocker;
+local TweenManager = Library.Module.TweenManager;
 local Mathematics = Library.Module.Mathematics;
 
 type WindLineEntry = {
@@ -24,10 +26,10 @@ type WindLineEntry = {
 	Seed:           number,
 };
 
-local TweenService = Services.TweenService;
 local Workspace = Services.Workspace;
 
 local EnableWindLines: boolean = false; ---> Flip to true to enable ambient wind trails.
+local ActiveWindLineCount: number = 0;
 local WindVerticalOffset: Vector3 = Vector3.new(0.0, 0.1, 0.0);
 local WindWidthSequence: NumberSequence = NumberSequence.new({
 	NumberSequenceKeypoint.new(0.0, 0.3),
@@ -39,36 +41,33 @@ local WindTransparencySequence: NumberSequence = NumberSequence.new(0.7);
 
 
 
-local function AnimateRiver(WaterPart: BasePart): (() -> ())
-	local Cancelled: boolean = false;
-	local ActiveTween: Tween? = nil;
+local function AnimateRiver(ControllerScope: any, WaterPart: BasePart): (() -> ())
+	local RiverScope = ControllerScope:CreateChild();
+	local ActiveHandle: any = nil;
 	local LoopDuration: number = tonumber(WaterPart:GetAttribute('LoopTime')) or 5.0;
 	local OriginPosition: Vector3 = WaterPart.Position;
 	local DestinationPosition: Vector3 = (OriginPosition + Vector3.new(0.0, 0.0, 18.0));
 
-	local DelayThread: thread = task.delay(Mathematics.RandomFloat(0.0, 1.0), function(): ()
-		if Cancelled or not WaterPart.Parent then return end
+	RiverScope:Delay(Mathematics.Raw.RandomFloat(0.0, 1.0), function(): ()
+		if not WaterPart.Parent then return end
 
-		local RiverTween = TweenService:Create(
+		ActiveHandle = TweenManager.Create(
 			WaterPart,
-			TweenInfo.new(LoopDuration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1, false),
-			{ Position = DestinationPosition }
-		);
-
-		ActiveTween = RiverTween;
-		RiverTween:Play();
+			{ Position = DestinationPosition },
+			LoopDuration,
+			Enum.EasingStyle.Linear,
+			Enum.EasingDirection.Out,
+			-1,
+			false
+		):Play();
 	end);
 
 	return function(): ()
-		Cancelled = true;
+		RiverScope:Destroy();
 
-		if (coroutine.status(DelayThread) ~= 'dead') then
-			pcall(task.cancel, DelayThread);
-		end
-
-		if ActiveTween then
-			ActiveTween:Cancel();
-			ActiveTween = nil;
+		if ActiveHandle then
+			ActiveHandle:Destroy();
+			ActiveHandle = nil;
 		end
 
 		if WaterPart.Parent then
@@ -77,61 +76,59 @@ local function AnimateRiver(WaterPart: BasePart): (() -> ())
 	end;
 end
 
-local function AnimateFloatingObject(TargetPart: BasePart): (() -> ())
-	local Cancelled: boolean = false;
-	local ActiveTween: Tween? = nil;
+local function AnimateFloatingObject(ControllerScope: any, TargetPart: BasePart): (() -> ())
+	local ObjectScope = ControllerScope:CreateChild();
+	local ActiveHandle: any = nil;
 	local MaximumDisplacement: number = tonumber(TargetPart:GetAttribute('MaxDisplacement')) or 1.0;
 	local Duration: number = tonumber(TargetPart:GetAttribute('Duration')) or 5.0;
 	local OriginCFrame: CFrame = TargetPart.CFrame;
 
-	local WorkerThread: thread = task.spawn(function(): ()
-		task.wait(Mathematics.RandomFloat(0.0, 1.0));
+	local function RunCycle(): ()
+		if ObjectScope.Destroyed or not TargetPart.Parent then return end
 
-		while not Cancelled and TargetPart.Parent do
-			task.wait(0.5);
+		local OffsetVector: Vector3 = Vector3.new(
+			Mathematics.Raw.RandomFloat(-MaximumDisplacement, MaximumDisplacement),
+			Mathematics.Raw.RandomFloat(-MaximumDisplacement, MaximumDisplacement),
+			Mathematics.Raw.RandomFloat(-MaximumDisplacement, MaximumDisplacement)
+		);
 
-			if Cancelled or not TargetPart.Parent then break end
+		ActiveHandle = TweenManager.Create(
+			TargetPart,
+			{ CFrame = (OriginCFrame + OffsetVector) },
+			Duration,
+			Enum.EasingStyle.Quad,
+			Enum.EasingDirection.Out
+		);
 
-			local OffsetVector: Vector3 = Vector3.new(
-				Mathematics.RandomFloat(-MaximumDisplacement, MaximumDisplacement),
-				Mathematics.RandomFloat(-MaximumDisplacement, MaximumDisplacement),
-				Mathematics.RandomFloat(-MaximumDisplacement, MaximumDisplacement)
-			);
+		ObjectScope:Track(ActiveHandle:PlayAsynchronously())
+			:Then(function(): (any)
+				if ObjectScope.Destroyed or not TargetPart.Parent then return nil end
 
-			local MoveTween = TweenService:Create(
-				TargetPart,
-				TweenInfo.new(Duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-				{ CFrame = (OriginCFrame + OffsetVector) }
-			);
+				ActiveHandle = TweenManager.Create(
+					TargetPart,
+					{ CFrame = OriginCFrame },
+					Duration,
+					Enum.EasingStyle.Quad,
+					Enum.EasingDirection.InOut
+				);
 
-			ActiveTween = MoveTween;
-			MoveTween:Play();
-			MoveTween.Completed:Wait();
+				return ObjectScope:Track(ActiveHandle:PlayAsynchronously());
+			end)
+			:Then(function(): ()
+				if ObjectScope.Destroyed or not TargetPart.Parent then return end
 
-			if Cancelled or not TargetPart.Parent then break end
+				ObjectScope:Delay(0.5, RunCycle);
+			end);
+	end
 
-			local ResetTween = TweenService:Create(
-				TargetPart,
-				TweenInfo.new(Duration, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut),
-				{ CFrame = OriginCFrame }
-			);
-
-			ActiveTween = ResetTween;
-			ResetTween:Play();
-			ResetTween.Completed:Wait();
-		end
-	end);
+	ObjectScope:Delay((Mathematics.Raw.RandomFloat(0.0, 1.0) + 0.5), RunCycle);
 
 	return function(): ()
-		Cancelled = true;
+		ObjectScope:Destroy();
 
-		if ActiveTween then
-			ActiveTween:Cancel();
-			ActiveTween = nil;
-		end
-
-		if (coroutine.status(WorkerThread) ~= 'dead') then
-			pcall(task.cancel, WorkerThread);
+		if ActiveHandle then
+			ActiveHandle:Destroy();
+			ActiveHandle = nil;
 		end
 
 		if TargetPart.Parent then
@@ -193,41 +190,49 @@ local function StartWindLines(): (() -> ())
 		local UnitDirection: Vector3 = (Direction.Magnitude > 0.001) and Direction.Unit or Vector3.xAxis;
 		local SpawnCFrame: CFrame = ActiveCamera.CFrame
 			* CFrame.Angles(
-				math.rad(Mathematics.RandomFloat(-30.0, 70.0)),
-				math.rad(Mathematics.RandomFloat(-80.0, 80.0)),
+				math.rad(Mathematics.Raw.RandomFloat(-30.0, 70.0)),
+				math.rad(Mathematics.Raw.RandomFloat(-80.0, 80.0)),
 				0.0
 			)
-			* CFrame.new(0.0, 0.0, -Mathematics.RandomFloat(20.0, 60.0));
+			* CFrame.new(0.0, 0.0, -Mathematics.Raw.RandomFloat(20.0, 60.0));
 		local OriginPosition: Vector3 = SpawnCFrame.Position;
 
-		local AttachmentZero = Cacher('Attachment', 'WindAttachmentZero', Terrain, {
-			WorldPosition = OriginPosition,
-		}) :: Attachment;
-		local AttachmentOne = Cacher('Attachment', 'WindAttachmentOne', Terrain, {
+		local AttachmentOne = Stocker.Raw.Build(Stocker('Attachment', {
+			Name          = 'WindAttachmentOne',
 			WorldPosition = (OriginPosition + WindVerticalOffset),
-		}) :: Attachment;
-		local Trail = Cacher('Trail', 'WindTrail', AttachmentZero, {
-			Attachment0  = AttachmentZero,
-			Attachment1  = AttachmentOne,
-			WidthScale   = WindWidthSequence,
-			Transparency = WindTransparencySequence,
-			FaceCamera   = true,
-		}) :: Trail;
+		}), Terrain) :: Attachment;
+
+		local AttachmentZero, References = Stocker.Raw.Build(Stocker('Attachment', {
+			Name          = 'WindAttachmentZero',
+			WorldPosition = OriginPosition,
+		}, {
+			WindTrail = Stocker('Trail', {
+				Reference    = 'Trail',
+				WidthScale   = WindWidthSequence,
+				Transparency = WindTransparencySequence,
+				FaceCamera   = true,
+			}),
+		}), Terrain);
+
+		local Trail = References.Trail :: Trail;
+		Trail.Attachment0 = AttachmentZero :: Attachment;
+		Trail.Attachment1 = AttachmentOne;
 
 		table.insert(Queue, {
-			AttachmentZero = AttachmentZero,
+			AttachmentZero = AttachmentZero :: Attachment,
 			AttachmentOne  = AttachmentOne,
 			Trail          = Trail,
-			Lifetime       = math.max(0.2, (BaseLifetime + Mathematics.RandomFloat(-1.0, 1.0))),
+			Lifetime       = math.max(0.2, (BaseLifetime + Mathematics.Raw.RandomFloat(-1.0, 1.0))),
 			Position       = OriginPosition,
 			Direction      = UnitDirection,
-			Speed          = math.max(0.5, (Speed + Mathematics.RandomFloat(-1.0, 1.0))),
+			Speed          = math.max(0.5, (Speed + Mathematics.Raw.RandomFloat(-1.0, 1.0))),
 			StartClock     = os.clock(),
-			Seed           = Mathematics.RandomFloat(0.1, 100.0),
+			Seed           = Mathematics.Raw.RandomFloat(0.1, 100.0),
 		});
+		ActiveWindLineCount = #Queue;
 	end
 
-	local WindHandle = Pulse.Start({
+	local WindHandle = Pulse.Raw.Start({
 		Method = function(): ()
 			local Clock: number = os.clock();
 			local SpawnRate: number = math.max(0.1, tonumber(Workspace:GetAttribute('WindSpawnRate')) or 7.0);
@@ -254,6 +259,7 @@ local function StartWindLines(): (() -> ())
 					local LastIndex: number = #Queue;
 					Queue[Index] = Queue[LastIndex];
 					Queue[LastIndex] = nil;
+					ActiveWindLineCount = #Queue;
 
 					continue;
 				end
@@ -286,6 +292,7 @@ local function StartWindLines(): (() -> ())
 		end
 
 		table.clear(Queue);
+		ActiveWindLineCount = 0;
 	end;
 end
 
@@ -295,13 +302,24 @@ local WorldVisualController = Constructor.Controller({
 	Name     = 'WorldVisualController',
 	Priority = 15,
 
+	ComputedProperties = {
+		WindLinesEnabled = function(_self: any): (boolean)
+			return EnableWindLines;
+		end,
+		ActiveWindLines = function(_self: any): (number)
+			return ActiveWindLineCount;
+		end,
+	},
+
 	Start = function(self: any): ()
+		local ControllerScope = self._Scope;
+
 		self._Janitor:Add(Observer.ObserveTag('River', function(TaggedInstance: Instance): ((() -> ())?)
 			if not TaggedInstance:IsA('BasePart') then
 				return nil;
 			end
 
-			return AnimateRiver(TaggedInstance);
+			return AnimateRiver(ControllerScope, TaggedInstance);
 		end), true);
 
 		self._Janitor:Add(Observer.ObserveTag('Moved', function(TaggedInstance: Instance): ((() -> ())?)
@@ -309,7 +327,7 @@ local WorldVisualController = Constructor.Controller({
 				return nil;
 			end
 
-			return AnimateFloatingObject(TaggedInstance);
+			return AnimateFloatingObject(ControllerScope, TaggedInstance);
 		end), true);
 
 		self._Janitor:Add(Observer.ObserveTag('IdleAnimated', PlayIdleAnimation), true);
@@ -318,6 +336,20 @@ local WorldVisualController = Constructor.Controller({
 			self._Janitor:Add(StartWindLines(), true);
 		end
 	end,
+});
+
+Registry.Register('WorldVisualController', {
+	Query = function(): ({ WindLinesEnabled: boolean, ActiveWindLines: number })
+		return {
+			WindLinesEnabled = EnableWindLines,
+			ActiveWindLines  = ActiveWindLineCount,
+		};
+	end,
+	Properties = {
+		Count = function(): (number)
+			return ActiveWindLineCount;
+		end,
+	},
 });
 
 

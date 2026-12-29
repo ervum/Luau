@@ -10,9 +10,10 @@ local DataService = require(ServerScriptService:WaitForChild('Services'):WaitFor
 
 local Constructor = Library.Module.Constructor;
 local Services = Library.Module.Services;
+local Registry = Library.Module.Registry;
 local Settings = Library.Module.Settings;
 local SoftShutdownService = Library.Module.SoftShutdownService;
-local Cacher = Library.Module.Cacher;
+local Stocker = Library.Module.Stocker;
 local Blunderer = Library.Module.Blunderer;
 local Logger = Library.Module.Logger;
 
@@ -59,10 +60,20 @@ local function EnsureNotifyRemote(): (RemoteEvent)
 		return Existing;
 	end
 
-	local RemotesFolder = ReplicatedStorage:FindFirstChild('Remotes') or Cacher('Folder', 'Remotes', ReplicatedStorage);
-	local CreatedRemote = Cacher('RemoteEvent', 'NotifyRemote', RemotesFolder) :: RemoteEvent;
+	local ExistingFolder = ReplicatedStorage:FindFirstChild('Remotes');
 
-	return CreatedRemote;
+	if ExistingFolder then
+		return Stocker.Build(Stocker('RemoteEvent', { Name = 'NotifyRemote' }), ExistingFolder) :: RemoteEvent;
+	end
+
+	local _Folder, References = Stocker.Build(
+		Stocker('Folder', { Name = 'Remotes' }, {
+			NotifyRemote = Stocker('RemoteEvent', { Reference = 'NotifyRemote' }),
+		}),
+		ReplicatedStorage
+	);
+
+	return References.NotifyRemote :: RemoteEvent;
 end
 
 
@@ -70,6 +81,15 @@ end
 local SoftShutdownRunner = Constructor.Service({
 	Name     = 'SoftShutdownRunner',
 	Priority = 50,
+
+	ComputedProperties = {
+		Active = function(_self: any): (boolean)
+			return (ActiveService ~= nil);
+		end,
+		NotifyRemote = function(_self: any): (RemoteEvent?)
+			return NotifyRemote;
+		end,
+	},
 
 	Initialize = function(_self: any): ()
 		NotifyRemote = EnsureNotifyRemote();
@@ -97,6 +117,20 @@ local SoftShutdownRunner = Constructor.Service({
 	Shutdown = function(_self: any): ()
 		ActiveService = nil;
 	end,
+});
+
+Registry.Register('SoftShutdownRunner', {
+	Query = function(): ({ Active: boolean, HasNotifyRemote: boolean })
+		return {
+			Active          = (ActiveService ~= nil),
+			HasNotifyRemote = (NotifyRemote ~= nil),
+		};
+	end,
+	Properties = {
+		Active = function(): (boolean)
+			return (ActiveService ~= nil);
+		end,
+	},
 });
 
 

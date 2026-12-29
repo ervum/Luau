@@ -17,9 +17,11 @@ local Library = require(ReplicatedStorage.Library);
 
 local Constructor = Library.Module.Constructor;
 local Services = Library.Module.Services;
+local Registry = Library.Module.Registry;
 local ProfileManager = Library.Module.ProfileManager;
 local DataConstructor = Library.Module.DataConstructor;
 local Replicator = Library.Module.Replicator;
+local Promiser = Library.Module.Promiser;
 local Observer = Library.Module.Observer;
 local Table = Library.Module.Table;
 local Blunderer = Library.Module.Blunderer;
@@ -55,7 +57,7 @@ local function ResolveSchemaPath(FieldName: string): (string)
 	end
 
 	if next(PlayerDefaults) then
-		local FlattenedDefaults: { [any]: any } = Table.Flatten(PlayerDefaults, true, false, false);
+		local FlattenedDefaults: { [any]: any } = Table.Raw.Flatten(PlayerDefaults, true, false, false);
 		local SuffixPattern: string = `%.{FieldName}$`;
 
 		for FlattenedPath: any in FlattenedDefaults do
@@ -271,6 +273,28 @@ end
 
 
 
+local function CountActiveProfiles(): (number)
+	local Count: number = 0;
+
+	for _: Player in ActiveProfilesByPlayer do
+		Count += 1;
+	end
+
+	return Count;
+end
+
+local function ListActivePlayerNames(): ({ string })
+	local Names: { string } = { };
+
+	for ActivePlayer: Player in ActiveProfilesByPlayer do
+		table.insert(Names, ActivePlayer.Name);
+	end
+
+	table.sort(Names);
+
+	return Names;
+end
+
 local DataService: any;
 
 DataService = Constructor.Service({
@@ -284,6 +308,26 @@ DataService = Constructor.Service({
 			Schema           = { 'Table', 'Table' },
 			RateLimitSeconds = 0.25,
 		},
+	},
+
+	ComputedProperties = {
+		ActivePlayerCount = function(_self: any): (number)
+			return CountActiveProfiles();
+		end,
+		DatabaseName = function(_self: any): (string)
+			return DatabaseName;
+		end,
+	},
+
+	RawMethods = {
+		GetProfile = function(TargetPlayer: Player): (any?)
+			return ActiveProfilesByPlayer[TargetPlayer];
+		end,
+		GetStore = function(TargetPlayer: Player): (any?)
+			local Profile = ActiveProfilesByPlayer[TargetPlayer];
+
+			return Profile and Profile.Store or nil;
+		end,
 	},
 
 	Initialize = function(self: any): ()
@@ -364,7 +408,10 @@ DataService = Constructor.Service({
 			local WelcomeBadgeIdentifier: number? = Badges['Welcome!'];
 
 			if WelcomeBadgeIdentifier then
-				self._Scope:Spawn(ProfileManager.AwardBadge, JoinedPlayer, WelcomeBadgeIdentifier);
+				self._Scope:Track(ProfileManager.AwardBadgeAsynchronously(JoinedPlayer, WelcomeBadgeIdentifier))
+					:Catch(function(ErrorReason: any): ()
+						Logger.Warn(`Failed awarding welcome badge to {JoinedPlayer.Name}: {tostring(ErrorReason)}`, 'DataService');
+					end);
 			end
 
 			self._Scope:Spawn(SynchronizeGamepasses, JoinedPlayer, LoadedProfile.Store);
@@ -409,7 +456,7 @@ DataService = Constructor.Service({
 			{ StatisticName, 'string' },
 		});
 
-		local Store = DataService.GetStore(TargetPlayer);
+		local Store = DataService.Raw.GetStore(TargetPlayer);
 
 		if not Store then
 			return (StatisticName == 'Luck') and 0.0 or nil;
@@ -442,10 +489,16 @@ DataService = Constructor.Service({
 	end,
 
 	SaveAll = function(): ()
+		local SavePromises: { any } = { };
+
 		for _: Player, ActiveProfile in table.clone(ActiveProfilesByPlayer) do
 			if ActiveProfile:IsActive() then
-				ActiveProfile:Save();
+				table.insert(SavePromises, ActiveProfile:SaveAsynchronously());
 			end
+		end
+
+		if (#SavePromises > 0) then
+			Promiser.AllSettled(SavePromises):Await();
 		end
 	end,
 
@@ -461,6 +514,22 @@ DataService = Constructor.Service({
 
 		table.clear(ActiveProfilesByPlayer);
 	end,
+});
+
+Registry.Register('DataService', {
+	Query = function(): ({ ActivePlayers: { string }, ActivePlayerCount: number, DatabaseName: string })
+		return {
+			ActivePlayers     = ListActivePlayerNames(),
+			ActivePlayerCount = CountActiveProfiles(),
+			DatabaseName      = DatabaseName,
+		};
+	end,
+	Properties = {
+		Count = CountActiveProfiles,
+		DatabaseName = function(): (string)
+			return DatabaseName;
+		end,
+	},
 });
 
 

@@ -10,6 +10,7 @@ local DataService = require(ServerScriptService:WaitForChild('Services'):WaitFor
 
 local Constructor = Library.Module.Constructor;
 local Services = Library.Module.Services;
+local Registry = Library.Module.Registry;
 local Debouncer = Library.Module.Debouncer;
 local Mathematics = Library.Module.Mathematics;
 local Logger = Library.Module.Logger;
@@ -28,6 +29,7 @@ local CurrencyStorePaths: { [string]: { Path: string, DisplayName: string } } = 
 };
 
 local UnlockDebounce: any = nil;
+local TotalUnlocks: number = 0;
 
 
 
@@ -121,6 +123,15 @@ ZoneUnlockService = Constructor.Service({
 		},
 	},
 
+	ComputedProperties = {
+		TotalUnlocks = function(_self: any): (number)
+			return TotalUnlocks;
+		end,
+		ActiveCooldownCount = function(_self: any): (number)
+			return UnlockDebounce and UnlockDebounce.ActiveCount or 0;
+		end,
+	},
+
 	Initialize = function(_self: any): ()
 		UnlockDebounce = Debouncer.New();
 	end,
@@ -151,11 +162,11 @@ ZoneUnlockService = Constructor.Service({
 	end,
 
 	TryUnlockZone = function(RequestingPlayer: Player, RequestedZoneIndex: number?): (boolean, string)
-		if not UnlockDebounce or UnlockDebounce:Check(tostring(RequestingPlayer.UserId), UnlockCooldownSeconds) then
+		if not UnlockDebounce or UnlockDebounce.Raw:Check(tostring(RequestingPlayer.UserId), UnlockCooldownSeconds) then
 			return false, 'Cooldown';
 		end
 
-		local Store = DataService.GetStore(RequestingPlayer);
+		local Store = DataService.Raw.GetStore(RequestingPlayer);
 
 		if not Store then
 			return false, 'ProfileUnavailable';
@@ -212,12 +223,27 @@ ZoneUnlockService = Constructor.Service({
 			UnlockZoneEndpoint:FireClient(RequestingPlayer, TargetZoneIndex, true);
 		end
 
+		TotalUnlocks += 1;
 		NotifyPlayer(RequestingPlayer, 'Zone Unlocked!', `Welcome to {TargetZone.Name}!`);
 		ZoneUnlockService.ZoneUnlocked:Fire(RequestingPlayer, TargetZoneIndex, TargetZone.Name);
 		Logger.Print(`{RequestingPlayer.Name} unlocked zone {TargetZoneIndex} ({TargetZone.Name}) for {Price} {CurrencyInformation.DisplayName}.`, 'ZoneUnlockService');
 
 		return true, 'Unlocked';
 	end,
+});
+
+Registry.Register('ZoneUnlockService', {
+	Query = function(): ({ TotalUnlocks: number, ActiveCooldownCount: number })
+		return {
+			TotalUnlocks        = TotalUnlocks,
+			ActiveCooldownCount = UnlockDebounce and UnlockDebounce.ActiveCount or 0,
+		};
+	end,
+	Properties = {
+		Count = function(): (number)
+			return TotalUnlocks;
+		end,
+	},
 });
 
 

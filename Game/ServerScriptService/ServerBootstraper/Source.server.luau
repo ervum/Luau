@@ -10,6 +10,7 @@ local ServicesFolder = ServerScriptService:WaitForChild('Services');
 
 local Bootstrapper = Library.Module.Bootstrapper;
 local Blink = Library.Module.Blink;
+local Registry = Library.Module.Registry;
 local Logger = Library.Module.Logger;
 
 local DataService = require(ServicesFolder:WaitForChild('DataService'));
@@ -28,7 +29,7 @@ local ProfileRequiredEndpoints: { [string]: boolean } = {
 
 
 local function ValidateSessionMiddleware(Sender: Player, EndpointName: string, _Payload: { any }): (boolean)
-	if ProfileRequiredEndpoints[EndpointName] and not DataService.GetProfile(Sender) then
+	if ProfileRequiredEndpoints[EndpointName] and not DataService.Raw.GetProfile(Sender) then
 		Logger.Warn(`Blocked '{EndpointName}' from {Sender.Name}: profile not loaded.`, 'ServerBootstrap');
 
 		return false;
@@ -50,6 +51,13 @@ Bootstrapper.RegisterList({
 	ZoneUnlockService,
 })
 	:Start()
+	:Timeout(30.0, 'Server bootstrap timed out after 30s.')
+	:Tap(function(ElapsedMilliseconds: number): ()
+		Logger.Print(
+			`Server online in {string.format('%.2f', ElapsedMilliseconds)}ms with {Registry.Count} registry provider(s).`,
+			'ServerBootstrap'
+		);
+	end)
 	:Catch(function(ErrorReason: any): ()
 		Logger.Warn(`Server bootstrap encountered an error: {tostring(ErrorReason)}`, 'ServerBootstrap');
 	end);

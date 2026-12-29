@@ -73,6 +73,7 @@ local Library = require(ReplicatedStorage.Library);
 local Services = Library.Module.Services;
 local Nester = Library.Module.Nester;
 local Janitor = Library.Module.Janitor;
+local Spawner = Library.Module.Spawner;
 local Signal = Library.Module.Signal;
 local Pulse = Library.Module.Pulse;
 local Cacher = Library.Module.Cacher;
@@ -785,6 +786,8 @@ function WindowManager.New(InterfaceRoot: Instance?, ClickSoundSource: (string |
 	});
 
 	local ManagerJanitor = Janitor.New();
+	local ManagerScope = Spawner.CreateScope();
+	ManagerJanitor:Add(ManagerScope, 'Destroy');
 
 	local InstanceObject = {
 		_Root         = InterfaceRoot,
@@ -792,6 +795,7 @@ function WindowManager.New(InterfaceRoot: Instance?, ClickSoundSource: (string |
 		_Windows      = { },
 		_ViewportSize = Vector2.new(1920, 1080),
 		_Janitor      = ManagerJanitor,
+		_Scope        = ManagerScope,
 		_Destroyed    = false,
 	};
 
@@ -823,7 +827,7 @@ function WindowManager:RegisterWindow(WindowFrame: GuiObject, Configuration: Win
 	});
 
 	local ResolvedConfiguration: WindowConfiguration = Configuration or { };
-	local WindowJanitor = Janitor.New();
+	local WindowJanitor = self._Janitor:CreateChild();
 	local OpenedSignal = Signal.New();
 
 	WindowJanitor:Add(OpenedSignal, 'Destroy');
@@ -1008,24 +1012,30 @@ function WindowManager:Notify(Title: string, Body: string, Duration: number?): (
 	NotificationFrame.Visible = true;
 
 	local DisplayDuration: number = Duration or 5.0;
+	local NotificationScope = self._Scope:CreateChild();
+	self._Janitor:Add(NotificationScope, 'Destroy', 'ActiveNotification');
 
-	local NotificationThread: thread = task.spawn(function(): ()
-		if TitleLabel and TitleLabel:IsA('TextLabel') then
-			Typewriter.Typewrite(TitleLabel, Title, 0.01);
-		end
+	local NotificationChain: any = NotificationScope:Spawn(function(): () end);
 
-		if BodyLabel and BodyLabel:IsA('TextLabel') then
-			Typewriter.Typewrite(BodyLabel, Body, 0.01);
-		end
+	if TitleLabel and TitleLabel:IsA('TextLabel') then
+		NotificationChain = NotificationChain:Then(function(): (any)
+			return NotificationScope:Track(Typewriter.TypewriteAsynchronously(TitleLabel, Title, 0.01));
+		end);
+	end
 
-		task.wait(DisplayDuration);
+	if BodyLabel and BodyLabel:IsA('TextLabel') then
+		NotificationChain = NotificationChain:Then(function(): (any)
+			return NotificationScope:Track(Typewriter.TypewriteAsynchronously(BodyLabel, Body, 0.01));
+		end);
+	end
 
+	NotificationChain:Then(function(): (any)
+		return NotificationScope:Delay(DisplayDuration);
+	end):Then(function(): ()
 		if not self._Destroyed and NotificationFrame.Parent then
 			NotificationFrame.Visible = false;
 		end
 	end);
-
-	self._Janitor:Add(NotificationThread, true, 'ActiveNotification');
 end
 
 function WindowManager:Locate(LocationLines: { string }): ()
@@ -1041,27 +1051,41 @@ function WindowManager:Locate(LocationLines: { string }): ()
 	local TitleLabel = LocationFrame:FindFirstChild('Title', true);
 	local BodyLabel = LocationFrame:FindFirstChild('Body', true);
 
-	local LocationThread: thread = task.spawn(function(): ()
-		for Index: number = 1, #LocationLines, 2 do
+	local LocationScope = self._Scope:CreateChild();
+	self._Janitor:Add(LocationScope, 'Destroy', 'ActiveLocation');
+
+	local Pairs: { { Title: string, Body: string } } = { };
+
+	for Index: number = 1, #LocationLines, 2 do
+		table.insert(Pairs, {
+			Title = LocationLines[Index] or '',
+			Body  = LocationLines[Index + 1] or '',
+		});
+	end
+
+	LocationScope:Track(Spawner.Batch(
+		Pairs,
+		function(Entry: { Title: string, Body: string }): ()
 			if self._Destroyed or not LocationFrame.Parent then return end
 
 			if TitleLabel and TitleLabel:IsA('TextLabel') then
-				TitleLabel.Text = LocationLines[Index] or '';
+				TitleLabel.Text = Entry.Title;
 			end
 
 			if BodyLabel and BodyLabel:IsA('TextLabel') then
-				BodyLabel.Text = LocationLines[Index + 1] or '';
+				BodyLabel.Text = Entry.Body;
 			end
-
-			task.wait(1.5);
-		end
-
+		end,
+		{
+			StaggerSeconds = 1.5,
+		}
+	)):Then(function(): (any)
+		return LocationScope:Delay(1.5);
+	end):Then(function(): ()
 		if not self._Destroyed and LocationFrame.Parent then
 			LocationFrame.Visible = false;
 		end
 	end);
-
-	self._Janitor:Add(LocationThread, true, 'ActiveLocation');
 end
 
 function WindowManager:BindButton(
@@ -1077,15 +1101,9 @@ function WindowManager:BindButton(
 	local ResolvedWindow: string = WindowName or FindAncestorWindowName(Button, self._Windows) or '';
 	local ResolvedAction: string = ActionName or tostring(Button:GetAttribute('Event') or 'Open');
 
-	local ButtonJanitor = Janitor.New();
-	local ManagerJanitor = self._Janitor;
+	local ButtonJanitor = self._Janitor:CreateChild(Button);
 
 	ButtonJanitor:LinkToInstance(Button, true);
-	ManagerJanitor:Add(ButtonJanitor, 'Destroy', Button);
-
-	ButtonJanitor:Add(Button.Destroying:Once(function(): ()
-		ManagerJanitor:RemoveNoClean(Button);
-	end), 'Disconnect');
 
 	local function TriggerAction(): ()
 		TweenManager.Resize(Button, 1.0);

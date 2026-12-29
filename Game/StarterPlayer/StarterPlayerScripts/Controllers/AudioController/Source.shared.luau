@@ -12,6 +12,7 @@ local ControllersFolder = LocalPlayer:WaitForChild('PlayerScripts'):WaitForChild
 local ClientDataController = require(ControllersFolder:WaitForChild('ClientDataController'));
 
 local Constructor = Library.Module.Constructor;
+local Registry = Library.Module.Registry;
 local SoundManager = Library.Module.SoundManager;
 local Observer = Library.Module.Observer;
 local Pulse = Library.Module.Pulse;
@@ -95,9 +96,28 @@ end
 
 
 
+local function CountTrackedEmitters(): (number)
+	local Total: number = 0;
+
+	for _: BasePart in TrackedEmitters do
+		Total += 1;
+	end
+
+	return Total;
+end
+
 local AudioController = Constructor.Controller({
 	Name     = 'AudioController',
 	Priority = 60,
+
+	ComputedProperties = {
+		EffectsEnabled = function(_self: any): (boolean)
+			return EffectsEnabled;
+		end,
+		TrackedEmitterCount = function(_self: any): (number)
+			return CountTrackedEmitters();
+		end,
+	},
 
 	Initialize = function(_self: any): ()
 		SoundsContainer = ReplicatedStorage.Library:FindFirstChild('Sounds');
@@ -121,23 +141,6 @@ local AudioController = Constructor.Controller({
 			end);
 
 			JanitorReference:Add(Connection, 'Disconnect', 'PlaySoundRemote');
-		end
-
-		local function WatchBlinkFolderForPlaySound(BlinkFolder: Instance): ()
-			local ExistingPlaySound = BlinkFolder:FindFirstChild('PlaySound');
-
-			if ExistingPlaySound then
-				ConnectPlaySoundRemote(ExistingPlaySound);
-
-				return;
-			end
-
-			JanitorReference:Add(BlinkFolder.ChildAdded:Connect(function(AddedChild: Instance): ()
-				if (AddedChild.Name == 'PlaySound') then
-					ConnectPlaySoundRemote(AddedChild);
-					JanitorReference:Remove('PlaySoundChildWatch');
-				end
-			end), 'Disconnect', 'PlaySoundChildWatch');
 		end
 
 		JanitorReference:Add(ClientDataController.OnChanged('Settings.Audiovisual.SFX', function(NewValue: any): ()
@@ -169,38 +172,46 @@ local AudioController = Constructor.Controller({
 			end;
 		end), true);
 
-		JanitorReference:Add(Pulse.Start({
+		JanitorReference:Add(Pulse.Raw.Start({
 			Method     = UpdateAmbientEmitters,
 			Await      = UpdateIntervalSeconds,
 			SignalType = 'Heartbeat',
 		}), 'Stop');
 
-		local ExistingRemote = Library.Communication('PlaySound');
+		self._Scope:WaitFor(function(): (Instance?)
+			local ExistingRemote = Library.Communication('PlaySound');
 
-		if ExistingRemote then
-			ConnectPlaySoundRemote(ExistingRemote);
+			if ExistingRemote then
+				return ExistingRemote;
+			end
 
-			return;
-		end
+			local BlinkFolder = ReplicatedStorage:FindFirstChild('Blink');
 
-		local BlinkFolder = ReplicatedStorage:FindFirstChild('Blink');
-
-		if BlinkFolder then
-			WatchBlinkFolderForPlaySound(BlinkFolder);
-		else
-			JanitorReference:Add(ReplicatedStorage.ChildAdded:Connect(function(AddedChild: Instance): ()
-				if (AddedChild.Name == 'Blink') then
-					WatchBlinkFolderForPlaySound(AddedChild);
-					JanitorReference:Remove('BlinkFolderWatch');
-				end
-			end), 'Disconnect', 'BlinkFolderWatch');
-		end
+			return BlinkFolder and BlinkFolder:FindFirstChild('PlaySound') or nil;
+		end, 30.0, 0.25):Then(function(RemoteObject: Instance): ()
+			ConnectPlaySoundRemote(RemoteObject);
+		end):Catch(function(): () end);
 	end,
 
 	Shutdown = function(_self: any): ()
 		StopAllAmbientMapSounds();
 		table.clear(TrackedEmitters);
 	end,
+});
+
+Registry.Register('AudioController', {
+	Query = function(): ({ EffectsEnabled: boolean, TrackedEmitterCount: number })
+		return {
+			EffectsEnabled      = EffectsEnabled,
+			TrackedEmitterCount = CountTrackedEmitters(),
+		};
+	end,
+	Properties = {
+		Count = CountTrackedEmitters,
+		EffectsEnabled = function(): (boolean)
+			return EffectsEnabled;
+		end,
+	},
 });
 
 

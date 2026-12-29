@@ -6,21 +6,20 @@ local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
 local Constructor = Library.Module.Constructor;
-local Services = Library.Module.Services;
+local Registry = Library.Module.Registry;
 local InputManager = Library.Module.InputManager;
 local SpatialCaster = Library.Module.SpatialCaster;
 local Observer = Library.Module.Observer;
 local TweenManager = Library.Module.TweenManager;
-local Janitor = Library.Module.Janitor;
 local Logger = Library.Module.Logger;
-
-local TweenService = Services.TweenService;
 
 local MaximumSelectDistance: number = 500.0;
 
 local TrackedEnemies: { Instance } = { };
 local ActiveSelectionJanitor: any = nil;
+local ActiveSelectionScope: any = nil;
 local ActiveSelectionRing: BasePart? = nil;
+local SelectedEnemyInstance: Instance? = nil;
 
 
 
@@ -34,10 +33,23 @@ local function ResolveTargetPart(Candidate: Instance): (BasePart?)
 	return nil;
 end
 
+local function ClearActiveSelection(): ()
+	if ActiveSelectionScope then
+		ActiveSelectionScope:CancelAll();
+	end
+
+	if ActiveSelectionJanitor then
+		ActiveSelectionJanitor:Cleanup();
+	end
+
+	ActiveSelectionRing = nil;
+	SelectedEnemyInstance = nil;
+end
+
 local function SelectEnemy(EnemyInstance: Instance): ()
 	local TargetPart = ResolveTargetPart(EnemyInstance);
 
-	if not TargetPart or not ActiveSelectionJanitor then return end
+	if not TargetPart or not ActiveSelectionJanitor or not ActiveSelectionScope then return end
 
 	local SelectionTemplate = Library.Instance('Selection Aura', nil, nil);
 	local StatusTemplate = Library.Instance('Status', nil, nil);
@@ -58,8 +70,8 @@ local function SelectEnemy(EnemyInstance: Instance): ()
 		and ActiveSelectionRing.Orientation
 		or nil;
 
-	ActiveSelectionJanitor:Cleanup();
-	ActiveSelectionRing = nil;
+	ClearActiveSelection();
+	SelectedEnemyInstance = EnemyInstance;
 
 	local NewSelection = SelectionTemplate:Clone();
 	local NewStatus = StatusTemplate:Clone();
@@ -77,57 +89,52 @@ local function SelectEnemy(EnemyInstance: Instance): ()
 
 	ActiveSelectionJanitor:Add(NewSelection, 'Destroy');
 	ActiveSelectionJanitor:Add(NewStatus, 'Destroy');
-	ActiveSelectionJanitor:Add(EnemyInstance.Destroying:Once(function(): ()
-		if ActiveSelectionJanitor then
-			ActiveSelectionJanitor:Cleanup();
-		end
+	ActiveSelectionJanitor:Add(EnemyInstance.Destroying:Once(ClearActiveSelection), 'Disconnect');
 
-		ActiveSelectionRing = nil;
-	end), 'Disconnect');
-
-	local StatusTween = TweenManager.Play(
+	local StatusHandle = TweenManager.Create(
 		NewStatus,
 		{ Size = UDim2.new(15.0, 0.0, 3.0, 0.0) },
 		2.0,
 		Enum.EasingStyle.Quint,
 		Enum.EasingDirection.InOut
-	);
-	ActiveSelectionJanitor:Add(StatusTween, 'Cancel');
+	):Play();
+	ActiveSelectionJanitor:Add(StatusHandle, 'Destroy');
 
 	for _: number, AuraChild in NewSelection:GetChildren() do
 		local TargetSize: any = AuraChild:GetAttribute('Size');
 
 		if (typeof(TargetSize) == 'Vector3') and AuraChild:IsA('BasePart') then
-			local AuraTween = TweenManager.Play(
+			local AuraHandle = TweenManager.Create(
 				AuraChild,
 				{ Size = TargetSize },
 				2.0,
 				Enum.EasingStyle.Quint,
 				Enum.EasingDirection.InOut
-			);
-			ActiveSelectionJanitor:Add(AuraTween, 'Cancel');
+			):Play();
+			ActiveSelectionJanitor:Add(AuraHandle, 'Destroy');
 		end
 	end
 
 	if SelectionRing and SelectionRing:IsA('BasePart') then
 		ActiveSelectionRing = SelectionRing;
 
-		local SpinDelayThread: thread = task.delay(5.0, function(): ()
+		ActiveSelectionScope:Delay(5.0, function(): ()
 			if not SelectionRing.Parent or not ActiveSelectionJanitor then return end
 
 			local BaseOrientation: Vector3 = SelectionRing.Orientation;
 			local EndOrientation: Vector3 = Vector3.new(BaseOrientation.X, (BaseOrientation.Y + 360.0), BaseOrientation.Z);
 
-			local SpinTween = TweenService:Create(
+			local SpinHandle = TweenManager.Create(
 				SelectionRing,
-				TweenInfo.new(2.0, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut, -1, true),
-				{ Orientation = EndOrientation }
-			);
-			ActiveSelectionJanitor:Add(SpinTween, 'Cancel');
-			SpinTween:Play();
+				{ Orientation = EndOrientation },
+				2.0,
+				Enum.EasingStyle.Quint,
+				Enum.EasingDirection.InOut,
+				-1,
+				true
+			):Play();
+			ActiveSelectionJanitor:Add(SpinHandle, 'Destroy');
 		end);
-
-		ActiveSelectionJanitor:Add(SpinDelayThread, true);
 	end
 end
 
@@ -137,9 +144,21 @@ local TargetSelectionController = Constructor.Controller({
 	Name     = 'TargetSelectionController',
 	Priority = 40,
 
+	ComputedProperties = {
+		TrackedEnemyCount = function(_self: any): (number)
+			return #TrackedEnemies;
+		end,
+		HasSelection = function(_self: any): (boolean)
+			return (SelectedEnemyInstance ~= nil);
+		end,
+		SelectedEnemy = function(_self: any): (Instance?)
+			return SelectedEnemyInstance;
+		end,
+	},
+
 	Initialize = function(self: any): ()
-		ActiveSelectionJanitor = Janitor.New();
-		self._Janitor:Add(ActiveSelectionJanitor, 'Destroy');
+		ActiveSelectionJanitor = self._Janitor:CreateChild('Selection');
+		ActiveSelectionScope = self._Scope:CreateChild();
 	end,
 
 	Start = function(self: any): ()
@@ -190,8 +209,28 @@ local TargetSelectionController = Constructor.Controller({
 	Shutdown = function(_self: any): ()
 		table.clear(TrackedEnemies);
 		ActiveSelectionRing = nil;
+		SelectedEnemyInstance = nil;
 		ActiveSelectionJanitor = nil;
+		ActiveSelectionScope = nil;
 	end,
+});
+
+Registry.Register('TargetSelectionController', {
+	Query = function(): ({ TrackedEnemyCount: number, HasSelection: boolean, SelectedEnemyName: string? })
+		return {
+			TrackedEnemyCount = #TrackedEnemies,
+			HasSelection      = (SelectedEnemyInstance ~= nil),
+			SelectedEnemyName = SelectedEnemyInstance and SelectedEnemyInstance.Name or nil,
+		};
+	end,
+	Properties = {
+		Count = function(): (number)
+			return #TrackedEnemies;
+		end,
+		HasSelection = function(): (boolean)
+			return (SelectedEnemyInstance ~= nil);
+		end,
+	},
 });
 
 

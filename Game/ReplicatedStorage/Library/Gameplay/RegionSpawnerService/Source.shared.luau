@@ -75,29 +75,15 @@ local Library = require(ReplicatedStorage.Library);
 
 local Services = Library.Module.Services;
 local Janitor = Library.Module.Janitor;
+local TweenManager = Library.Module.TweenManager;
 local SpatialCaster = Library.Module.SpatialCaster;
 local Mathematics = Library.Module.Mathematics;
 local Typewriter = Library.Module.Typewriter;
 local Ensurer = Library.Module.Ensurer;
 
-local TweenService = Services.TweenService;
-
 local DefaultGroundSearchExtraDepth: number = 64.0;
 local DefaultMinimumSpacing: number = 6.0;
 local DefaultMaximumAttempts: number = 24;
-
-local RiseTweenInformation: TweenInfo = TweenInfo.new(
-	1.0,
-	Enum.EasingStyle.Back,
-	Enum.EasingDirection.Out
-);
-local FloatTweenInformation: TweenInfo = TweenInfo.new(
-	2.0,
-	Enum.EasingStyle.Sine,
-	Enum.EasingDirection.InOut,
-	-1,
-	true
-);
 
 
 
@@ -213,19 +199,11 @@ function RegionSpawnerService.New(Configuration: SpawnerConfiguration?): (Region
 	local ResolvedConfiguration: SpawnerConfiguration = Configuration or { };
 	local RotateDuration: number = math.max((ResolvedConfiguration.RotateDuration or 3.5), 0.1);
 
-	local RotateTweenInformation: TweenInfo = TweenInfo.new(
-		RotateDuration,
-		Enum.EasingStyle.Linear,
-		Enum.EasingDirection.InOut,
-		-1,
-		false
-	);
-
 	local InstanceObject = {
-		_Configuration          = ResolvedConfiguration,
-		_RotateTweenInformation = RotateTweenInformation,
-		_Janitor                = Janitor.New(),
-		_Destroyed              = false,
+		_Configuration  = ResolvedConfiguration,
+		_RotateDuration = RotateDuration,
+		_Janitor        = Janitor.New(),
+		_Destroyed      = false,
 	};
 
 	setmetatable(InstanceObject, RegionSpawnerService);
@@ -343,7 +321,7 @@ function RegionSpawnerService:CreateManagedPool(Configuration: ManagedPoolConfig
 
 	local MinimumCount: number = math.max(1, Configuration.MinimumCount);
 	local MaximumCount: number = math.max(MinimumCount, Configuration.MaximumCount);
-	local PoolJanitor = Janitor.New();
+	local PoolJanitor = self._Janitor:CreateChild();
 
 	local PoolObject = {
 		ActiveEntries  = { } :: { [Instance]: Vector3 },
@@ -357,7 +335,6 @@ function RegionSpawnerService:CreateManagedPool(Configuration: ManagedPoolConfig
 	};
 
 	setmetatable(PoolObject, ManagedPoolClass);
-	self._Janitor:Add(PoolObject, 'Destroy');
 
 	return (PoolObject :: any) :: ManagedPoolObject;
 end
@@ -387,45 +364,47 @@ function RegionSpawnerService:AnimateSpawnedPart(TargetPart: BasePart): ()
 
 	TargetPart.Anchored = true;
 
-	local PartJanitor = Janitor.New();
-	local ServiceJanitor = self._Janitor;
+	local PartJanitor = self._Janitor:CreateChild(TargetPart);
 
 	PartJanitor:LinkToInstance(TargetPart, true);
-	ServiceJanitor:Add(PartJanitor, 'Destroy', TargetPart);
 
-	PartJanitor:Add(TargetPart.Destroying:Once(function(): ()
-		ServiceJanitor:RemoveNoClean(TargetPart);
-	end), 'Disconnect');
-
-	local RiseTween = TweenService:Create(
+	local RiseHandle = TweenManager.Create(
 		TargetPart,
-		RiseTweenInformation,
-		{ Position = (TargetPart.Position + Vector3.new(0.0, RiseHeight, 0.0)) }
+		{ Position = (TargetPart.Position + Vector3.new(0.0, RiseHeight, 0.0)) },
+		1.0,
+		Enum.EasingStyle.Back,
+		Enum.EasingDirection.Out
 	);
 
-	PartJanitor:Add(RiseTween, 'Cancel');
-	RiseTween:Play();
+	PartJanitor:Add(RiseHandle, 'Destroy');
 
-	PartJanitor:Add(RiseTween.Completed:Once(function(): ()
+	local RisePromise = RiseHandle:PlayAsynchronously():Then(function(): ()
 		if not TargetPart.Parent or self._Destroyed then return end
 
-		local FloatTween = TweenService:Create(
+		local FloatHandle = TweenManager.Create(
 			TargetPart,
-			FloatTweenInformation,
-			{ Position = (TargetPart.Position + Vector3.new(0.0, FloatHeight, 0.0)) }
-		);
-		local RotationTween = TweenService:Create(
+			{ Position = (TargetPart.Position + Vector3.new(0.0, FloatHeight, 0.0)) },
+			2.0,
+			Enum.EasingStyle.Sine,
+			Enum.EasingDirection.InOut,
+			-1,
+			true
+		):Play();
+		local RotationHandle = TweenManager.Create(
 			TargetPart,
-			self._RotateTweenInformation,
-			{ Orientation = (TargetPart.Orientation + Vector3.new(0.0, 360.0, 0.0)) }
-		);
+			{ Orientation = (TargetPart.Orientation + Vector3.new(0.0, 360.0, 0.0)) },
+			self._RotateDuration,
+			Enum.EasingStyle.Linear,
+			Enum.EasingDirection.InOut,
+			-1,
+			false
+		):Play();
 
-		PartJanitor:Add(FloatTween, 'Cancel');
-		PartJanitor:Add(RotationTween, 'Cancel');
+		PartJanitor:Add(FloatHandle, 'Destroy');
+		PartJanitor:Add(RotationHandle, 'Destroy');
+	end);
 
-		FloatTween:Play();
-		RotationTween:Play();
-	end), 'Disconnect');
+	PartJanitor:Add(RisePromise, 'Cancel');
 end
 
 function RegionSpawnerService:PopulateRegion(RegionPart: BasePart, Templates: { BasePart }, ZoneIndex: number): ({ BasePart })

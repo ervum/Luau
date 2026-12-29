@@ -23,6 +23,7 @@ local Library = require(ReplicatedStorage.Library);
 
 local Constructor = Library.Module.Constructor;
 local Services = Library.Module.Services;
+local Registry = Library.Module.Registry;
 local DayCycleService = Library.Module.DayCycleService;
 local Observer = Library.Module.Observer;
 local Mathematics = Library.Module.Mathematics;
@@ -62,9 +63,9 @@ local function GetColourVariation(ColourIdentifier: string): (Color3?)
 	end
 
 	return Color3.fromRGB(
-		math.clamp((Range[1] + Mathematics.RandomInteger(Range[2], Range[3])), 0, 255),
-		math.clamp((Range[4] + Mathematics.RandomInteger(Range[5], Range[6])), 0, 255),
-		math.clamp((Range[7] + Mathematics.RandomInteger(Range[8], Range[9])), 0, 255)
+		math.clamp((Range[1] + Mathematics.Raw.RandomInteger(Range[2], Range[3])), 0, 255),
+		math.clamp((Range[4] + Mathematics.Raw.RandomInteger(Range[5], Range[6])), 0, 255),
+		math.clamp((Range[7] + Mathematics.Raw.RandomInteger(Range[8], Range[9])), 0, 255)
 	);
 end
 
@@ -197,6 +198,18 @@ local WorldLoaderService = Constructor.Service({
 	Name     = 'WorldLoaderService',
 	Priority = 10,
 
+	ComputedProperties = {
+		DayCycle = function(_self: any): (any)
+			return ActiveDayCycle;
+		end,
+		ZoneCount = function(_self: any): (number)
+			return #Zones;
+		end,
+		RarityCount = function(_self: any): (number)
+			return #Rarities;
+		end,
+	},
+
 	Initialize = function(self: any): ()
 		ActiveDayCycle = DayCycleService.New({
 			StepIntervalSeconds  = 1.0,
@@ -227,6 +240,24 @@ local WorldLoaderService = Constructor.Service({
 	Shutdown = function(_self: any): ()
 		ActiveDayCycle = nil;
 	end,
+});
+
+Registry.Register('WorldLoaderService', {
+	Query = function(): ({ DayCycleRunning: boolean, ZoneCount: number, RarityCount: number })
+		return {
+			DayCycleRunning = (ActiveDayCycle ~= nil),
+			ZoneCount       = #Zones,
+			RarityCount     = #Rarities,
+		};
+	end,
+	Properties = {
+		ZoneCount = function(): (number)
+			return #Zones;
+		end,
+		RarityCount = function(): (number)
+			return #Rarities;
+		end,
+	},
 });
 
 

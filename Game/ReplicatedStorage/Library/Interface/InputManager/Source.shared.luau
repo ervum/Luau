@@ -39,6 +39,9 @@ local Signal = Library.Module.Signal;
 local Janitor = Library.Module.Janitor;
 local Debouncer = Library.Module.Debouncer;
 local Ensurer = Library.Module.Ensurer;
+local Spawner = Library.Module.Spawner;
+local Nester = Library.Module.Nester;
+local Registry = Library.Module.Registry;
 
 local ContextActionService = Services.ContextActionService;
 local RunService = Services.RunService;
@@ -47,12 +50,24 @@ local BoundActions: { [string]: any } = { };
 
 
 
+local function CountBoundActions(): (number)
+	local Count: number = 0;
+
+	for _ in BoundActions do
+		Count += 1;
+	end
+
+	return Count;
+end
+
+
+
 local function RegisterContextAction(ActionRecord: any): ()
 	local ContextName: string = `Action_{ActionRecord.Name}`;
 
 	local function HandleInput(_ActionName: string, InputState: Enum.UserInputState, InputObject: InputObject): (Enum.ContextActionResult)
 		if (InputState == Enum.UserInputState.Begin) then
-			if (ActionRecord._CooldownSeconds > 0.0) and ActionRecord._Debouncer:Check('Trigger', ActionRecord._CooldownSeconds) then
+			if (ActionRecord._CooldownSeconds > 0.0) and ActionRecord._Debouncer.Raw:Check('Trigger', ActionRecord._CooldownSeconds) then
 				return Enum.ContextActionResult.Pass;
 			end
 
@@ -65,14 +80,14 @@ local function RegisterContextAction(ActionRecord: any): ()
 				local PressToken: number = (ActionRecord._PressToken + 1);
 				ActionRecord._PressToken = PressToken;
 
-				local HoldThread: thread = task.delay(ActionRecord._HoldDuration, function(): ()
+				local HoldPromise = Spawner.Delay(ActionRecord._HoldDuration, function(): ()
 					if ActionRecord._IsDown and (ActionRecord._PressToken == PressToken) then
 						ActionRecord._HoldTriggered = true;
 						ActionRecord.Held:Fire(InputObject);
 					end
 				end);
 
-				ActionRecord._Janitor:Add(HoldThread, true, 'HoldTimer');
+				ActionRecord._Janitor:Add(HoldPromise, 'Cancel', 'HoldTimer');
 			end
 		elseif (InputState == Enum.UserInputState.End) or (InputState == Enum.UserInputState.Cancel) then
 			if not ActionRecord._IsDown then
@@ -211,6 +226,36 @@ function InputManager.UnbindAll(): ()
 		Record:Destroy();
 	end
 end
+
+function InputManager.Actions(): ({ string })
+	local Names: { string } = { };
+
+	for ActionName: string in BoundActions do
+		table.insert(Names, ActionName);
+	end
+
+	table.sort(Names);
+
+	return Names;
+end
+
+
+
+Nester.AttachModuleProperties(InputManager, {
+	ActionCount = CountBoundActions,
+});
+
+Registry.Register('InputManager', {
+	Query = function(): ({ ActionCount: number, Actions: { string } })
+		return {
+			ActionCount = CountBoundActions(),
+			Actions     = InputManager.Actions(),
+		};
+	end,
+	Properties = {
+		Count = CountBoundActions,
+	},
+});
 
 
 

@@ -14,16 +14,16 @@ All library modules resolve dependencies cleanly through `ReplicatedStorage/Libr
 
 ---
 
-## Architecture (`Game/`, 97 `.luau` files, ~20.8k lines)
+## Architecture (`Game/`, 97 `.luau` files, ~21.4k lines)
 
 ### `Game/ReplicatedStorage/Library/`
 Core loader (`Source.shared.luau`, 708 lines): unified lazy-loading module, communication, `Instance`, `CollectionService` tag, and GUI locator (`Library.Module.*`, `Library.Communication.*`, `Library.Instance.*`, `Library.Tagged.*`, `Library.GUI.*`).
 
 - **`Interface/` (8 modules):**
-  - `WindowManager`: OOP window manager with fluent `WindowHandle` chaining (`:Focus():Open()`), per-window `Janitor` cleanup, `Pulse` dragging/resizing with cancellable transform tweens, parallax backgrounds, bottom-peek proximity drawers, `SoundManager` clicks, and `Typewriter` text effects.
+  - `WindowManager`: OOP window manager with fluent `WindowHandle` chaining (`:Focus():Open()`), live `.Opened`/`.Minimized` properties, child `Janitor`/`Spawner` lifecycles, `Pulse` dragging/resizing with cancellable transform tweens, parallax backgrounds, bottom-peek proximity drawers, `SoundManager` clicks, and `Typewriter.TypewriteAsynchronously` / `Spawner.Batch` notifications & banners.
   - `DeclarativeUI`: Fine-grained reactive UI framework (`Atom`, `Computed`, `Effect`, `Show`, `ForEach`).
-  - `InputManager`: Action-based cross-platform input layer for keyboard, gamepad, mobile touch buttons, tap/hold detection, and rebinding.
-  - `PerformanceHUD`: Top-center client performance pill displaying rolling-window FPS and live server Ping with fluent `:Show()`/`:Hide()`/`:Toggle()`.
+  - `InputManager`: Action-based cross-platform input layer for keyboard, gamepad, mobile touch buttons, `Spawner.Delay` tap/hold detection, `Debouncer.Raw` throttling, rebinding, live `.ActionCount`, and `Registry.InputManager`.
+  - `PerformanceHUD`: Top-center client performance pill built declaratively with `Stocker`, displaying rolling-window FPS (`Pulse.Raw.Start`) and live server Ping with `TweenHandle` slide transitions, live `.Visible`/`.FPS`/`.Ping` properties, and fluent `:Show()`/`:Hide()`/`:Toggle()`.
   - `ProximityController`: `Observer`-driven continuous distance peek/auto-open UI (`Proximity Aura` / `Interaction Region`) & throttled zone audio/banner controller.
   - `SoundManager`: `SoundGroup` bus mixer with fluent bus controls, 2D/3D one-shots, pitch jitter, `DebrisGobbler` cleanup, and duplicate-safe music crossfading.
   - `TweenManager`: GUI tween utilities with `TweenManager.Create()` stateful `TweenHandle` (`:Play()`, `:IsCompleted()`/`.Completed`, `:PlayAsynchronously()`), `Offset`-preserving resizing, cancellable wiggles, Promise-backed `*Asynchronously` helpers, and `TweenManager.Raw`.
@@ -42,7 +42,7 @@ Core loader (`Source.shared.luau`, 708 lines): unified lazy-loading module, comm
 
 - **`Gameplay/` (6 modules):**
   - `ProfileManager`: Session-locked DataStore persistence with `MessagingService` lock handoff, DataStore Versioning rollback, `Pulse` autosave, `BadgeService` awards, and non-breaking `*Asynchronously` Promise counterparts.
-  - `RegionSpawnerService`: Reusable grounded region spawner with 5-point floor sampling, spacing avoidance, leak-free managed replenish pools, and optional rising/floating item tweens.
+  - `RegionSpawnerService`: Reusable grounded region spawner with 5-point floor sampling, spacing avoidance, hierarchical `Janitor:CreateChild()` replenish pools, and `TweenManager.Create()` (`TweenHandle`) rising/floating/rotating item tweens.
   - `CodesService`, `DayCycleService`, `SoftShutdownService`, `SummonService`.
 
 - **`Generators/` (2 modules):**
@@ -56,8 +56,8 @@ Core loader (`Source.shared.luau`, 708 lines): unified lazy-loading module, comm
   - `HugeInteger` (adapted from `bigint.lua` by `empyreuma` + `123eee555`), `Cacher` (by `ToldFable`), `ViewportFitter` (`ViewportModel` by `EgoMoose`), and `DebrisGobbler` + `BinaryHeap` (by `verret001`). Original authors are credited at the top of each file.
 
 ### `Game/ServerScriptService/` & `Game/StarterPlayer/`
-- **Server (`ServerScriptService/`):** `ServerBootstraper` (registers `Blink` session middleware + chainable `Bootstrapper.RegisterList(...):Start():Catch(...)`) and 6 `Constructor.Service` modules (`DataService`, `EnemySpawnerService`, `SoftShutdownRunner`, `SummonServerService`, `WorldLoaderService`, `ZoneUnlockService`).
-- **Client (`StarterPlayer/StarterPlayerScripts/`):** `ClientBootstrapper` and 8 `Constructor.Controller` modules (`AudioController`, `ClientDataController`, `InterfaceController`, `OverheadController`, `SprintController`, `TargetSelectionController`, `WorldVisualController`, `ZoneController`).
+- **Server (`ServerScriptService/`):** `ServerBootstraper` (registers `Blink` session middleware using `DataService.Raw.GetProfile` + chainable `Bootstrapper.RegisterList(...):Start():Timeout(30.0):Tap(...):Catch(...)` logging boot time and `Registry.Count`) and 6 `Constructor.Service` modules (`DataService`, `EnemySpawnerService`, `SoftShutdownRunner`, `SummonServerService`, `WorldLoaderService`, `ZoneUnlockService`) with live `ComputedProperties`, `Registry` introspection providers, hierarchical `Janitor`/`Spawner` child scopes, `Stocker` VFX/remote trees, `TweenHandle` asynchronous drop animations, `Spawner.Batch` initial spawns, concurrent `Promiser.AllSettled` saves, and boundary-safe `.Raw` hot paths.
+- **Client (`StarterPlayer/StarterPlayerScripts/`):** `ClientBootstrapper` and 8 `Constructor.Controller` modules (`AudioController`, `ClientDataController`, `InterfaceController`, `OverheadController`, `SprintController`, `TargetSelectionController`, `WorldVisualController`, `ZoneController`) using `Registry` providers, live `ComputedProperties`, non-blocking `Replicator.WaitForStoreAsynchronously()`, `Scope:WaitFor()`, declarative `Stocker` UI/wind-trail blueprints, `TweenHandle` animations, cascading child `Janitor`/`Spawner` lifecycles, and `.Raw` frame/debounce paths.
 
 ---
 

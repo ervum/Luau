@@ -18,6 +18,7 @@ local Library = require(ReplicatedStorage.Library);
 local DataService = require(ServerScriptService:WaitForChild('Services'):WaitForChild('DataService'));
 
 local Constructor = Library.Module.Constructor;
+local Registry = Library.Module.Registry;
 local SummonService = Library.Module.SummonService;
 local Observer = Library.Module.Observer;
 local Logger = Library.Module.Logger;
@@ -28,6 +29,7 @@ local Languages: { [string]: { [string]: string } } = Library.Module('Languages'
 
 local KickOnMaximumExceeded: boolean = false;
 local SummonEngine: any = nil;
+local TotalSummonsProcessed: number = 0;
 
 
 
@@ -61,6 +63,21 @@ local SummonServerService = Constructor.Service({
 		},
 	},
 
+	ComputedProperties = {
+		Enabled = function(_self: any): (boolean)
+			return (SummonEngine ~= nil);
+		end,
+		TotalSummons = function(_self: any): (number)
+			return TotalSummonsProcessed;
+		end,
+		RarityCount = function(_self: any): (number)
+			return #Rarities;
+		end,
+		AccessoryCount = function(_self: any): (number)
+			return #HeroAccessoriesIndex;
+		end,
+	},
+
 	Initialize = function(_self: any): ()
 		if (#Rarities == 0) or (#HeroAccessoriesIndex == 0) then
 			Logger.Warn('Rarities or HeroAccessoriesIndex is missing/empty; summon requests will stay disabled.', 'SummonServerService');
@@ -77,7 +94,7 @@ local SummonServerService = Constructor.Service({
 		if not SummonEndpoint or not SummonEngine then return end
 
 		self._Janitor:Add(SummonEndpoint:OnServerEvent(function(RequestingPlayer: Player, AmountSummoned: number): ()
-			local Store = DataService.GetStore(RequestingPlayer);
+			local Store = DataService.Raw.GetStore(RequestingPlayer);
 
 			if not Store then return end
 
@@ -121,7 +138,8 @@ local SummonServerService = Constructor.Service({
 				end
 			end
 
-			SummonEndpoint:FireClient(RequestingPlayer, Results);
+			TotalSummonsProcessed += #Results;
+			SummonEndpoint.Raw:FireClient(RequestingPlayer, Results);
 		end), 'Disconnect');
 
 		self._Janitor:Add(Observer.ObservePlayer(function(JoinedPlayer: Player): (() -> ())
@@ -136,6 +154,22 @@ local SummonServerService = Constructor.Service({
 	Shutdown = function(_self: any): ()
 		SummonEngine = nil;
 	end,
+});
+
+Registry.Register('SummonServerService', {
+	Query = function(): ({ Enabled: boolean, TotalSummons: number, RarityCount: number, AccessoryCount: number })
+		return {
+			Enabled        = (SummonEngine ~= nil),
+			TotalSummons   = TotalSummonsProcessed,
+			RarityCount    = #Rarities,
+			AccessoryCount = #HeroAccessoriesIndex,
+		};
+	end,
+	Properties = {
+		Count = function(): (number)
+			return TotalSummonsProcessed;
+		end,
+	},
 });
 
 

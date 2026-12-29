@@ -7,13 +7,15 @@ local Library = require(ReplicatedStorage.Library);
 
 local Constructor = Library.Module.Constructor;
 local Services = Library.Module.Services;
+local Registry = Library.Module.Registry;
 local Settings = Library.Module.Settings;
 local UniverseIndex = Library.Module('UniverseIndex') or Library.Module('Universe');
 local RegionSpawnerService = Library.Module.RegionSpawnerService;
 local SpatialCaster = Library.Module.SpatialCaster;
-local Janitor = Library.Module.Janitor;
+local Spawner = Library.Module.Spawner;
+local Stocker = Library.Module.Stocker;
+local TweenManager = Library.Module.TweenManager;
 local Pulse = Library.Module.Pulse;
-local Cacher = Library.Module.Cacher;
 local DebrisGobbler = Library.Module.DebrisGobbler;
 local Mathematics = Library.Module.Mathematics;
 local Typewriter = Library.Module.Typewriter;
@@ -38,6 +40,8 @@ type ZoneRuntimeState = {
 	Template:        Instance,
 	Dangerousness:   number,
 	Pool:            any,
+	Janitor:         any,
+	Scope:           any,
 	SpawnSequence:   number,
 };
 
@@ -96,7 +100,7 @@ local function EnsureTemplateArchive(): (Folder)
 		return Existing;
 	end
 
-	local Created = Cacher('Folder', 'EnemyTemplates', ServerStorage) :: Folder;
+	local Created = Stocker.Build(Stocker('Folder', { Name = 'EnemyTemplates' }), ServerStorage) :: Folder;
 	TemplateArchiveFolder = Created;
 
 	return Created;
@@ -234,9 +238,9 @@ local function GetZoneDangerousness(RealmIndex: number, WorldIndex: number, Zone
 end
 
 local function ApplySkinVariation(Parts: { BasePart }, IsDangerous: boolean): (Color3)
-	local HueDelta: number = Mathematics.RandomFloat(-EnemyConfiguration.ColorHueShift, EnemyConfiguration.ColorHueShift);
-	local SaturationDelta: number = Mathematics.RandomFloat(-EnemyConfiguration.ColorSaturationShift, EnemyConfiguration.ColorSaturationShift);
-	local ValueDelta: number = Mathematics.RandomFloat(-EnemyConfiguration.ColorValueShift, EnemyConfiguration.ColorValueShift);
+	local HueDelta: number = Mathematics.Raw.RandomFloat(-EnemyConfiguration.ColorHueShift, EnemyConfiguration.ColorHueShift);
+	local SaturationDelta: number = Mathematics.Raw.RandomFloat(-EnemyConfiguration.ColorSaturationShift, EnemyConfiguration.ColorSaturationShift);
+	local ValueDelta: number = Mathematics.Raw.RandomFloat(-EnemyConfiguration.ColorValueShift, EnemyConfiguration.ColorValueShift);
 
 	local AccentColor: Color3 = IsDangerous and EnemyConfiguration.DangerousHighlightFill or Color3.fromRGB(255, 255, 255);
 
@@ -274,7 +278,8 @@ local function SpawnLandingRing(LandingPosition: Vector3, Radius: number, RingCo
 	local EndDiameter: number = (StartDiameter * (IsDangerous and 2.6 or 2.0));
 	local RingHeight: number = IsDangerous and 0.3 or 0.18;
 
-	local RingPart = Cacher('Part', 'EnemyLandingRing', Workspace, {
+	local RingPart = Stocker.Raw.Build(Stocker('Part', {
+		Name         = 'EnemyLandingRing',
 		Shape        = Enum.PartType.Cylinder,
 		Anchored     = true,
 		CanCollide   = false,
@@ -286,16 +291,18 @@ local function SpawnLandingRing(LandingPosition: Vector3, Radius: number, RingCo
 		Transparency = IsDangerous and 0.25 or 0.45,
 		Size         = Vector3.new(RingHeight, StartDiameter, StartDiameter),
 		CFrame       = (CFrame.new(LandingPosition + Vector3.new(0.0, (RingHeight * 0.5), 0.0)) * CFrame.Angles(0.0, 0.0, math.rad(90.0))),
-	}) :: Part;
+	}), Workspace) :: Part;
 
-	TweenService:Create(
+	TweenManager.Raw.Play(
 		RingPart,
-		TweenInfo.new(IsDangerous and 0.45 or 0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 		{
 			Size         = Vector3.new(0.05, EndDiameter, EndDiameter),
 			Transparency = 1.0,
-		}
-	):Play();
+		},
+		IsDangerous and 0.45 or 0.32,
+		Enum.EasingStyle.Quad,
+		Enum.EasingDirection.Out
+	);
 
 	DebrisGobbler:AddItem(RingPart, 0.5);
 end
@@ -309,9 +316,10 @@ local function PlaySinglePartDropAnimation(
 	AccentColor:    Color3,
 	IsDangerous:    boolean,
 	EnemyJanitor:   any,
+	EnemyScope:     any,
 	OnLanded:       (() -> ())
 ): ()
-	local DropDuration: number = Mathematics.RandomFloat(EnemyConfiguration.DropDurationMinimumSeconds, EnemyConfiguration.DropDurationMaximumSeconds);
+	local DropDuration: number = Mathematics.Raw.RandomFloat(EnemyConfiguration.DropDurationMinimumSeconds, EnemyConfiguration.DropDurationMaximumSeconds);
 	local _, FinalHalfY, _ = SpatialCaster.GetPartWorldHalfExtents(TargetRotation, FinalSize);
 
 	local StartSize: Vector3 = (FinalSize * 0.25);
@@ -327,78 +335,86 @@ local function PlaySinglePartDropAnimation(
 
 	for _: number, Snapshot in Snapshots do
 		Snapshot.Part.Transparency = 1.0;
+
+		local FadeHandle = TweenManager.Create(
+			Snapshot.Part,
+			{ Transparency = Snapshot.Transparency },
+			(DropDuration * 0.45),
+			Enum.EasingStyle.Quad,
+			Enum.EasingDirection.Out
+		):Play();
+		EnemyJanitor:Add(FadeHandle, 'Destroy');
 	end
 
-	local FallTween = TweenService:Create(
+	local FallHandle = TweenManager.Create(
 		EnemyPart,
-		TweenInfo.new(DropDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
 		{
 			CFrame = TargetCFrame,
 			Size   = FinalSize,
-		}
+		},
+		DropDuration,
+		Enum.EasingStyle.Quad,
+		Enum.EasingDirection.In
 	);
-	EnemyJanitor:Add(FallTween, 'Cancel');
+	EnemyJanitor:Add(FallHandle, 'Destroy');
 
-	for _: number, Snapshot in Snapshots do
-		local FadeTween = TweenService:Create(
-			Snapshot.Part,
-			TweenInfo.new((DropDuration * 0.45), Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ Transparency = Snapshot.Transparency }
-		);
-		EnemyJanitor:Add(FadeTween, 'Cancel');
-		FadeTween:Play();
-	end
+	EnemyScope:Track(FallHandle:PlayAsynchronously())
+		:Then(function(PlaybackState: Enum.PlaybackState): (any)
+			if (PlaybackState ~= Enum.PlaybackState.Completed) or not EnemyPart.Parent then
+				return false;
+			end
 
-	FallTween:Play();
+			local HalfExtentX, _, HalfExtentZ = SpatialCaster.GetPartWorldHalfExtents(TargetRotation, FinalSize);
+			SpawnLandingRing(GroundPosition, math.max(HalfExtentX, HalfExtentZ), AccentColor, IsDangerous);
 
-	EnemyJanitor:Add(FallTween.Completed:Once(function(PlaybackState: Enum.PlaybackState): ()
-		if (PlaybackState ~= Enum.PlaybackState.Completed) or not EnemyPart.Parent then return end
+			local SquashedSize: Vector3 = Vector3.new(
+				(FinalSize.X * EnemyConfiguration.LandingSquashXZ),
+				(FinalSize.Y * EnemyConfiguration.LandingSquashY),
+				(FinalSize.Z * EnemyConfiguration.LandingSquashXZ)
+			);
+			local _, SquashedHalfY, _ = SpatialCaster.GetPartWorldHalfExtents(TargetRotation, SquashedSize);
+			local SquashedCFrame: CFrame = (CFrame.new(GroundPosition.X, (GroundPosition.Y + SquashedHalfY), GroundPosition.Z) * TargetRotation);
 
-		local HalfExtentX, _, HalfExtentZ = SpatialCaster.GetPartWorldHalfExtents(TargetRotation, FinalSize);
-		SpawnLandingRing(GroundPosition, math.max(HalfExtentX, HalfExtentZ), AccentColor, IsDangerous);
-
-		local SquashedSize: Vector3 = Vector3.new(
-			(FinalSize.X * EnemyConfiguration.LandingSquashXZ),
-			(FinalSize.Y * EnemyConfiguration.LandingSquashY),
-			(FinalSize.Z * EnemyConfiguration.LandingSquashXZ)
-		);
-		local _, SquashedHalfY, _ = SpatialCaster.GetPartWorldHalfExtents(TargetRotation, SquashedSize);
-		local SquashedCFrame: CFrame = (CFrame.new(GroundPosition.X, (GroundPosition.Y + SquashedHalfY), GroundPosition.Z) * TargetRotation);
-
-		local SquashTween = TweenService:Create(
-			EnemyPart,
-			TweenInfo.new(0.09, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{
-				Size   = SquashedSize,
-				CFrame = SquashedCFrame,
-			}
-		);
-		EnemyJanitor:Add(SquashTween, 'Cancel');
-		SquashTween:Play();
-
-		EnemyJanitor:Add(SquashTween.Completed:Once(function(): ()
-			if not EnemyPart.Parent then return end
-
-			local ReboundTween = TweenService:Create(
+			local SquashHandle = TweenManager.Create(
 				EnemyPart,
-				TweenInfo.new(0.30, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+				{
+					Size   = SquashedSize,
+					CFrame = SquashedCFrame,
+				},
+				0.09,
+				Enum.EasingStyle.Quad,
+				Enum.EasingDirection.Out
+			);
+			EnemyJanitor:Add(SquashHandle, 'Destroy');
+
+			return EnemyScope:Track(SquashHandle:PlayAsynchronously());
+		end)
+		:Then(function(SquashResult: any): (any)
+			if (SquashResult == false) or not EnemyPart.Parent then
+				return false;
+			end
+
+			local ReboundHandle = TweenManager.Create(
+				EnemyPart,
 				{
 					Size   = FinalSize,
 					CFrame = TargetCFrame,
-				}
+				},
+				0.30,
+				Enum.EasingStyle.Back,
+				Enum.EasingDirection.Out
 			);
-			EnemyJanitor:Add(ReboundTween, 'Cancel');
-			ReboundTween:Play();
+			EnemyJanitor:Add(ReboundHandle, 'Destroy');
 
-			EnemyJanitor:Add(ReboundTween.Completed:Once(function(): ()
-				if not EnemyPart.Parent then return end
+			return EnemyScope:Track(ReboundHandle:PlayAsynchronously());
+		end)
+		:Then(function(ReboundResult: any): ()
+			if (ReboundResult == false) or not EnemyPart.Parent then return end
 
-				EnemyPart.Size = FinalSize;
-				EnemyPart.CFrame = TargetCFrame;
-				OnLanded();
-			end), 'Disconnect');
-		end), 'Disconnect');
-	end), 'Disconnect');
+			EnemyPart.Size = FinalSize;
+			EnemyPart.CFrame = TargetCFrame;
+			OnLanded();
+		end);
 end
 
 local function PlayModelDropAnimation(
@@ -413,7 +429,7 @@ local function PlayModelDropAnimation(
 	EnemyJanitor:   any,
 	OnLanded:       (() -> ())
 ): ()
-	local DropDuration: number = Mathematics.RandomFloat(EnemyConfiguration.DropDurationMinimumSeconds, EnemyConfiguration.DropDurationMaximumSeconds);
+	local DropDuration: number = Mathematics.Raw.RandomFloat(EnemyConfiguration.DropDurationMinimumSeconds, EnemyConfiguration.DropDurationMaximumSeconds);
 	local StartScale: number = math.max(0.05, (FinalScale * 0.25));
 	local SkyPivot: CFrame = (CFrame.new(TargetPivot.Position + Vector3.new(0.0, EnemyConfiguration.DropHeight, 0.0)) * CFrame.Angles(0.0, math.rad(-140.0), 0.0) * TargetPivot.Rotation);
 
@@ -423,19 +439,20 @@ local function PlayModelDropAnimation(
 	for _: number, Snapshot in Snapshots do
 		Snapshot.Part.Transparency = 1.0;
 
-		local FadeTween = TweenService:Create(
+		local FadeHandle = TweenManager.Create(
 			Snapshot.Part,
-			TweenInfo.new((DropDuration * 0.45), Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ Transparency = Snapshot.Transparency }
-		);
-		EnemyJanitor:Add(FadeTween, 'Cancel');
-		FadeTween:Play();
+			{ Transparency = Snapshot.Transparency },
+			(DropDuration * 0.45),
+			Enum.EasingStyle.Quad,
+			Enum.EasingDirection.Out
+		):Play();
+		EnemyJanitor:Add(FadeHandle, 'Destroy');
 	end
 
 	local StartClock: number = os.clock();
 	local FallHandle: any;
 
-	FallHandle = Pulse.Start({
+	FallHandle = Pulse.Raw.Start({
 		Method = function(): ()
 			if not EnemyModel.Parent then
 				FallHandle:Stop();
@@ -463,7 +480,7 @@ local function PlayModelDropAnimation(
 				local BounceDuration: number = 0.26;
 				local BounceHandle: any;
 
-				BounceHandle = Pulse.Start({
+				BounceHandle = Pulse.Raw.Start({
 					Method = function(): ()
 						if not EnemyModel.Parent then
 							BounceHandle:Stop();
@@ -518,7 +535,7 @@ local function PlayMultiPartRootDropAnimation(
 	EnemyJanitor:              any,
 	OnLanded:                  (() -> ())
 ): ()
-	local DropDuration: number = Mathematics.RandomFloat(EnemyConfiguration.DropDurationMinimumSeconds, EnemyConfiguration.DropDurationMaximumSeconds);
+	local DropDuration: number = Mathematics.Raw.RandomFloat(EnemyConfiguration.DropDurationMinimumSeconds, EnemyConfiguration.DropDurationMaximumSeconds);
 	local SkyRootCoordinateFrame: CFrame = (CFrame.new(TargetRootCoordinateFrame.Position + Vector3.new(0.0, EnemyConfiguration.DropHeight, 0.0)) * CFrame.Angles(0.0, math.rad(-140.0), 0.0) * TargetRootCoordinateFrame.Rotation);
 
 	local function ApplyAssemblyTransform(RootCoordinateFrame: CFrame, UniformRatio: number): ()
@@ -537,19 +554,20 @@ local function PlayMultiPartRootDropAnimation(
 	for _: number, Snapshot in Snapshots do
 		Snapshot.Part.Transparency = 1.0;
 
-		local FadeTween = TweenService:Create(
+		local FadeHandle = TweenManager.Create(
 			Snapshot.Part,
-			TweenInfo.new((DropDuration * 0.45), Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ Transparency = Snapshot.Transparency }
-		);
-		EnemyJanitor:Add(FadeTween, 'Cancel');
-		FadeTween:Play();
+			{ Transparency = Snapshot.Transparency },
+			(DropDuration * 0.45),
+			Enum.EasingStyle.Quad,
+			Enum.EasingDirection.Out
+		):Play();
+		EnemyJanitor:Add(FadeHandle, 'Destroy');
 	end
 
 	local StartClock: number = os.clock();
 	local FallHandle: any;
 
-	FallHandle = Pulse.Start({
+	FallHandle = Pulse.Raw.Start({
 		Method = function(): ()
 			if not RootPart.Parent then
 				FallHandle:Stop();
@@ -575,7 +593,7 @@ local function PlayMultiPartRootDropAnimation(
 				local BounceDuration: number = 0.26;
 				local BounceHandle: any;
 
-				BounceHandle = Pulse.Start({
+				BounceHandle = Pulse.Raw.Start({
 					Method = function(): ()
 						if not RootPart.Parent then
 							BounceHandle:Stop();
@@ -621,16 +639,16 @@ local function PlayDefeatEffect(Enemy: Instance, Parts: { BasePart }): ()
 	local DefeatDuration: number = 0.22;
 
 	if Enemy:IsA('BasePart') and (#Parts == 1) then
-		local ShrinkTween = TweenService:Create(
+		TweenManager.Create(
 			Enemy,
-			TweenInfo.new(DefeatDuration, Enum.EasingStyle.Back, Enum.EasingDirection.In),
 			{
 				Size         = Vector3.new(0.1, 0.1, 0.1),
 				Transparency = 1.0,
-			}
-		);
-		ShrinkTween:Play();
-		ShrinkTween.Completed:Once(function(): ()
+			},
+			DefeatDuration,
+			Enum.EasingStyle.Back,
+			Enum.EasingDirection.In
+		):PlayAsynchronously():Then(function(): ()
 			if Enemy.Parent then
 				Enemy:Destroy();
 			end
@@ -644,14 +662,16 @@ local function PlayDefeatEffect(Enemy: Instance, Parts: { BasePart }): ()
 
 		Part.CanCollide = false;
 		Part.CanQuery = false;
-		TweenService:Create(
+		TweenManager.Raw.Play(
 			Part,
-			TweenInfo.new(DefeatDuration, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
 			{
 				Size         = (Part.Size * 0.15),
 				Transparency = 1.0,
-			}
-		):Play();
+			},
+			DefeatDuration,
+			Enum.EasingStyle.Quad,
+			Enum.EasingDirection.In
+		);
 	end
 
 	DebrisGobbler:AddItem(Enemy, (DefeatDuration + 0.05));
@@ -812,20 +832,22 @@ SpawnEnemyInZone = function(ZoneState: ZoneRuntimeState): (Instance?)
 			ActiveDangerousHighlights += 1;
 			AttachedHighlight = true;
 
-			Cacher('Highlight', 'DangerousHighlight', ClonedEnemy, {
+			Stocker.Raw.Build(Stocker('Highlight', {
+				Name                = 'DangerousHighlight',
 				FillColor           = EnemyConfiguration.DangerousHighlightFill,
 				FillTransparency    = 0.78,
 				OutlineColor        = EnemyConfiguration.DangerousHighlightOutline,
 				OutlineTransparency = 0.05,
 				DepthMode           = Enum.HighlightDepthMode.Occluded,
-			});
+			}), ClonedEnemy);
 		end
 
-		Cacher('PointLight', 'DangerousGlow', Parts[1], {
+		Stocker.Raw.Build(Stocker('PointLight', {
+			Name       = 'DangerousGlow',
 			Color      = EnemyConfiguration.DangerousHighlightFill,
 			Brightness = 1.6,
 			Range      = 12.0,
-		});
+		}), Parts[1]);
 	end
 
 	ZoneState.SpawnSequence += 1;
@@ -855,7 +877,8 @@ SpawnEnemyInZone = function(ZoneState: ZoneRuntimeState): (Instance?)
 
 	ZoneState.Pool:RegisterEntry(ClonedEnemy, ResolvedGround);
 
-	local EnemyJanitor = Janitor.New();
+	local EnemyJanitor = ZoneState.Janitor:CreateChild();
+	local EnemyScope = ZoneState.Scope:CreateChild();
 	local CleanedUp: boolean = false;
 
 	local function HandleEnemyRemoved(WasDefeated: boolean, ExplicitKiller: Player?): ()
@@ -871,6 +894,7 @@ SpawnEnemyInZone = function(ZoneState: ZoneRuntimeState): (Instance?)
 			ActiveDangerousHighlights = math.max(0, (ActiveDangerousHighlights - 1));
 		end
 
+		EnemyScope:Destroy();
 		EnemyJanitor:Destroy();
 		ZoneState.Pool:UnregisterEntry(ClonedEnemy);
 		ClonedEnemy:RemoveTag('Enemy');
@@ -918,7 +942,7 @@ SpawnEnemyInZone = function(ZoneState: ZoneRuntimeState): (Instance?)
 		PlayModelDropAnimation(ClonedEnemy, Parts, ResolvedGround, TargetPivot, FinalModelScale, Snapshots, AccentColor, IsDangerous, EnemyJanitor, OnLanded);
 	elseif ClonedEnemy:IsA('BasePart') then
 		if (#Parts == 1) then
-			PlaySinglePartDropAnimation(ClonedEnemy, ResolvedGround, TargetSingleRotation, FinalRootSize, Snapshots, AccentColor, IsDangerous, EnemyJanitor, OnLanded);
+			PlaySinglePartDropAnimation(ClonedEnemy, ResolvedGround, TargetSingleRotation, FinalRootSize, Snapshots, AccentColor, IsDangerous, EnemyJanitor, EnemyScope, OnLanded);
 		else
 			local TargetRootCoordinateFrame: CFrame = (ClonedEnemy.CFrame + GroundShift);
 			PlayMultiPartRootDropAnimation(ClonedEnemy, Parts, ResolvedGround, TargetRootCoordinateFrame, FinalRootSize, MultiPartChildOffsets, Snapshots, AccentColor, IsDangerous, EnemyJanitor, OnLanded);
@@ -930,7 +954,7 @@ SpawnEnemyInZone = function(ZoneState: ZoneRuntimeState): (Instance?)
 	return ClonedEnemy;
 end
 
-local function DiscoverZones(): ()
+local function DiscoverZones(ServiceJanitor: any, ServiceScope: any): ()
 	local MapFolder = Workspace:FindFirstChild('Map');
 
 	if not MapFolder then
@@ -989,6 +1013,8 @@ local function DiscoverZones(): ()
 			Template        = TemplateInstance,
 			Dangerousness   = GetZoneDangerousness(RealmIndex, WorldIndex, ZoneIndex),
 			Pool            = nil,
+			Janitor         = ServiceJanitor:CreateChild(),
+			Scope           = ServiceScope:CreateChild(),
 			SpawnSequence   = 0,
 		};
 
@@ -1011,33 +1037,69 @@ end
 
 
 
+local function CountActiveEnemies(): (number)
+	local Total: number = 0;
+
+	for _: number, ZoneState in ZoneStates do
+		if ZoneState.Pool then
+			Total += ZoneState.Pool.ActiveCount;
+		end
+	end
+
+	return Total;
+end
+
 EnemySpawnerService = Constructor.Service({
 	Name        = 'EnemySpawnerService',
 	Priority    = 15,
 	AutoSignals = { 'EnemySpawned', 'EnemyDefeated', 'EnemyDamaged' },
+
+	ComputedProperties = {
+		ZoneCount = function(_self: any): (number)
+			return #ZoneStates;
+		end,
+		TotalActiveEnemies = function(_self: any): (number)
+			return CountActiveEnemies();
+		end,
+		ActiveDangerousHighlights = function(_self: any): (number)
+			return ActiveDangerousHighlights;
+		end,
+		Running = function(_self: any): (boolean)
+			return IsRunning;
+		end,
+	},
 
 	Initialize = function(self: any): ()
 		SpawnerEngine = RegionSpawnerService.New(nil);
 		self._Janitor:Add(SpawnerEngine, 'Destroy');
 
 		EnsureEnemyCollisionGroup();
-		DiscoverZones();
+		DiscoverZones(self._Janitor, self._Scope);
 	end,
 
-	Start = function(self: any): ()
+	Start = function(_self: any): ()
 		if IsRunning then return end
 
 		IsRunning = true;
 
 		for _: number, ZoneState in ZoneStates do
-			self._Scope:Spawn(function(): ()
-				for _: number = 1, ZoneState.Pool.TargetCount do
-					if not IsRunning then break end
+			local InitialBatch: { number } = table.create(ZoneState.Pool.TargetCount);
+
+			for Index: number = 1, ZoneState.Pool.TargetCount do
+				InitialBatch[Index] = Index;
+			end
+
+			ZoneState.Scope:Track(Spawner.Batch(
+				InitialBatch,
+				function(): ()
+					if not IsRunning then return end
 
 					SpawnEnemyInZone(ZoneState);
-					task.wait(EnemyConfiguration.InitialSpawnStaggerSeconds);
-				end
-			end);
+				end,
+				{
+					StaggerSeconds = EnemyConfiguration.InitialSpawnStaggerSeconds,
+				}
+			));
 		end
 
 		Logger.Print(`Spawned enemies across {#ZoneStates} zone(s).`, 'EnemySpawnerService');
@@ -1090,6 +1152,23 @@ EnemySpawnerService = Constructor.Service({
 		local CurrentHealth: number = tonumber(Enemy:GetAttribute('Health')) or 1.0;
 		EnemySpawnerService.DamageEnemy(Enemy, math.max(CurrentHealth, 1.0), Attacker);
 	end,
+});
+
+Registry.Register('EnemySpawnerService', {
+	Query = function(): ({ ZoneCount: number, TotalActiveEnemies: number, ActiveDangerousHighlights: number, Running: boolean })
+		return {
+			ZoneCount                 = #ZoneStates,
+			TotalActiveEnemies        = CountActiveEnemies(),
+			ActiveDangerousHighlights = ActiveDangerousHighlights,
+			Running                   = IsRunning,
+		};
+	end,
+	Properties = {
+		Count = CountActiveEnemies,
+		ZoneCount = function(): (number)
+			return #ZoneStates;
+		end,
+	},
 });
 
 

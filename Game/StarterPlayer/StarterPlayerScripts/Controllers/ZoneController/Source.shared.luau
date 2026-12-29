@@ -24,13 +24,13 @@ local InterfaceController = require(ControllersFolder:WaitForChild('InterfaceCon
 
 local Constructor = Library.Module.Constructor;
 local Services = Library.Module.Services;
+local Registry = Library.Module.Registry;
 local ProximityController = Library.Module.ProximityController;
 local SoundManager = Library.Module.SoundManager;
 local TweenManager = Library.Module.TweenManager;
 local Blink = Library.Module.Blink;
 local Debouncer = Library.Module.Debouncer;
 local Observer = Library.Module.Observer;
-local Janitor = Library.Module.Janitor;
 local Mathematics = Library.Module.Mathematics;
 local Blunderer = Library.Module.Blunderer;
 local Logger = Library.Module.Logger;
@@ -216,7 +216,7 @@ local function ApplyGateVisualState(Entry: TrackedGateEntry, IsUnlocked: boolean
 	local TargetTransparency: number = IsUnlocked and 1.0 or Entry.DefaultTransparency;
 
 	if Animate then
-		TweenManager.Play(GatePart, { Transparency = TargetTransparency }, 0.45);
+		TweenManager.Raw.Play(GatePart, { Transparency = TargetTransparency }, 0.45);
 	else
 		GatePart.Transparency = TargetTransparency;
 	end
@@ -229,7 +229,17 @@ local function RefreshAllGates(Animate: boolean): ()
 	end
 end
 
-local function BindGateSurfaceGui(GateGui: Instance): ((() -> ())?)
+local function CountTrackedGates(): (number)
+	local Count: number = 0;
+
+	for _: SurfaceGui in TrackedGates do
+		Count += 1;
+	end
+
+	return Count;
+end
+
+local function BindGateSurfaceGui(ControllerJanitor: any, GateGui: Instance): ((() -> ())?)
 	if not GateGui:IsA('SurfaceGui') or TrackedGates[GateGui] then
 		return nil;
 	end
@@ -259,12 +269,12 @@ local function BindGateSurfaceGui(GateGui: Instance): ((() -> ())?)
 	TrackedGates[GateGui] = Entry;
 	ApplyGateVisualState(Entry, (HighestUnlockedZone >= TargetZoneIndex), false);
 
-	local GateJanitor = Janitor.New();
+	local GateJanitor = ControllerJanitor:CreateChild();
 	local BuyButton = GateGui:FindFirstChild('02. Buy', true) or GateGui:FindFirstChild('Buy', true);
 
 	if BuyButton and BuyButton:IsA('GuiButton') then
 		GateJanitor:Add(BuyButton.Activated:Connect(function(): ()
-			if not GateClickDebounce or GateClickDebounce:Check(tostring(TargetZoneIndex), GateClickCooldownSeconds) then
+			if not GateClickDebounce or GateClickDebounce.Raw:Check(tostring(TargetZoneIndex), GateClickCooldownSeconds) then
 				return;
 			end
 
@@ -318,23 +328,26 @@ local function BindZoneGates(Controller: any): ()
 		end
 	end), true);
 
+	local ControllerJanitor = Controller._Janitor;
 	local PlayerGui = LocalPlayer:WaitForChild('PlayerGui');
-	Controller._Janitor:Add(Observer.ObserveTag('UIModifiable', BindGateSurfaceGui, { PlayerGui }), true);
+	ControllerJanitor:Add(Observer.ObserveTag('UIModifiable', function(GateGui: Instance): ((() -> ())?)
+		return BindGateSurfaceGui(ControllerJanitor, GateGui);
+	end, { PlayerGui }), true);
 
 	local function WatchGatesFolder(GatesFolder: Instance): ()
 		for _: number, Child in GatesFolder:GetChildren() do
-			local Cleanup = BindGateSurfaceGui(Child);
+			local Cleanup = BindGateSurfaceGui(ControllerJanitor, Child);
 
 			if Cleanup then
-				Controller._Janitor:Add(Cleanup, true);
+				ControllerJanitor:Add(Cleanup, true);
 			end
 		end
 
-		Controller._Janitor:Add(GatesFolder.ChildAdded:Connect(function(AddedChild: Instance): ()
-			local Cleanup = BindGateSurfaceGui(AddedChild);
+		ControllerJanitor:Add(GatesFolder.ChildAdded:Connect(function(AddedChild: Instance): ()
+			local Cleanup = BindGateSurfaceGui(ControllerJanitor, AddedChild);
 
 			if Cleanup then
-				Controller._Janitor:Add(Cleanup, true);
+				ControllerJanitor:Add(Cleanup, true);
 			end
 		end), 'Disconnect');
 	end
@@ -352,6 +365,15 @@ end
 local ZoneController = Constructor.Controller({
 	Name     = 'ZoneController',
 	Priority = 50,
+
+	ComputedProperties = {
+		HighestUnlockedZone = function(_self: any): (number)
+			return HighestUnlockedZone;
+		end,
+		TrackedGateCount = function(_self: any): (number)
+			return CountTrackedGates();
+		end,
+	},
 
 	Initialize = function(_self: any): ()
 		GateClickDebounce = Debouncer.New();
@@ -405,6 +427,21 @@ local ZoneController = Constructor.Controller({
 			GateClickDebounce = nil;
 		end
 	end,
+});
+
+Registry.Register('ZoneController', {
+	Query = function(): ({ HighestUnlockedZone: number, TrackedGateCount: number })
+		return {
+			HighestUnlockedZone = HighestUnlockedZone,
+			TrackedGateCount    = CountTrackedGates(),
+		};
+	end,
+	Properties = {
+		Count = CountTrackedGates,
+		HighestUnlockedZone = function(): (number)
+			return HighestUnlockedZone;
+		end,
+	},
 });
 
 

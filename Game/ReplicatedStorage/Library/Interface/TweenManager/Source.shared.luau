@@ -166,7 +166,10 @@ function TweenManager.Create(
 	GoalProperties:  { [string]: any },
 	Duration:        number?,
 	EasingStyle:     Enum.EasingStyle?,
-	EasingDirection: Enum.EasingDirection?
+	EasingDirection: Enum.EasingDirection?,
+	RepeatCount:     number?,
+	Reverses:        boolean?,
+	DelayTime:       number?
 ): (TweenHandleObject)
 	Ensurer.Rules({
 		{ TargetInstance, 'Instance' },
@@ -176,7 +179,7 @@ function TweenManager.Create(
 
 	local CreatedTween: Tween = TweenService:Create(
 		TargetInstance,
-		TweenManager.NewTweenInformation(Duration, EasingStyle, EasingDirection),
+		TweenManager.NewTweenInformation(Duration, EasingStyle, EasingDirection, RepeatCount, Reverses, DelayTime),
 		GoalProperties
 	);
 

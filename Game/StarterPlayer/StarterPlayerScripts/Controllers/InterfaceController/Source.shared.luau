@@ -12,12 +12,13 @@ local ControllersFolder = LocalPlayer:WaitForChild('PlayerScripts'):WaitForChild
 local ClientDataController = require(ControllersFolder:WaitForChild('ClientDataController'));
 
 local Constructor = Library.Module.Constructor;
+local Registry = Library.Module.Registry;
 local WindowManager = Library.Module.WindowManager;
 local Observer = Library.Module.Observer;
 local Pulse = Library.Module.Pulse;
+local Stocker = Library.Module.Stocker;
 local Mathematics = Library.Module.Mathematics;
 local Blink = Library.Module.Blink;
-local Cacher = Library.Module.Cacher;
 local Blunderer = Library.Module.Blunderer;
 local Logger = Library.Module.Logger;
 
@@ -62,7 +63,8 @@ local function BindCurrencyHUD(ControllerJanitor: any): ()
 end
 
 local function CreateFallbackPopUp(Title: string): (Frame)
-	local Frame = Cacher('Frame', Title, nil, {
+	local PopUpBlueprint = Stocker('Frame', {
+		Name                   = Title,
 		AnchorPoint            = Vector2.new(0.5, 0.5),
 		Position               = UDim2.fromScale(0.5, 0.5),
 		Size                   = UDim2.fromScale(0.45, 0.55),
@@ -70,85 +72,84 @@ local function CreateFallbackPopUp(Title: string): (Frame)
 		BackgroundTransparency = 0.08,
 		Active                 = true,
 		Visible                = false,
-	}) :: Frame;
-
-	Cacher('UICorner', 'Corner', Frame, {
-		CornerRadius = UDim.new(0, 14),
+	}, {
+		Corner = Stocker('UICorner', {
+			CornerRadius = UDim.new(0, 14),
+		}),
+		Stroke = Stocker('UIStroke', {
+			Color     = Color3.fromRGB(139, 124, 255),
+			Thickness = 2,
+		}),
+		State = Stocker('Folder', nil, {
+			Opened    = Stocker('BoolValue', { Value = false }),
+			Minimized = Stocker('BoolValue', { Value = false }),
+		}),
+		Handlers = Stocker('Folder', nil, {
+			['Dragger Button'] = Stocker('TextButton', {
+				Size                   = UDim2.new(1, 0, 0, 48),
+				BackgroundTransparency = 1,
+				Text                   = '',
+				ZIndex                 = 3,
+			}),
+		}),
+		Content = Stocker('Folder', nil, {
+			Static = Stocker('Frame', {
+				Size                   = UDim2.fromScale(1, 1),
+				BackgroundTransparency = 1,
+			}, {
+				Dragger = Stocker('Frame', {
+					AnchorPoint      = Vector2.new(0.5, 0),
+					Position         = UDim2.new(0.5, 0, 0, 8),
+					Size             = UDim2.fromScale(0.12, 0.025),
+					BackgroundColor3 = Color3.fromRGB(180, 190, 220),
+				}, {
+					PillCorner = Stocker('UICorner', {
+						CornerRadius = UDim.new(1, 0),
+					}),
+				}),
+				Title = Stocker('TextLabel', {
+					Position               = UDim2.new(0, 16, 0, 20),
+					Size                   = UDim2.new(1, -64, 0, 32),
+					BackgroundTransparency = 1,
+					Font                   = Enum.Font.GothamBold,
+					TextSize               = 22,
+					TextColor3             = Color3.fromRGB(240, 244, 255),
+					TextXAlignment         = Enum.TextXAlignment.Left,
+					Text                   = Title,
+				}),
+				Close = Stocker('TextButton', {
+					AnchorPoint      = Vector2.new(1, 0),
+					Position         = UDim2.new(1, -12, 0, 14),
+					Size             = UDim2.fromOffset(32, 32),
+					BackgroundColor3 = Color3.fromRGB(239, 68, 68),
+					Font             = Enum.Font.GothamBold,
+					TextSize         = 16,
+					TextColor3       = Color3.fromRGB(255, 255, 255),
+					Text             = 'X',
+					ZIndex           = 4,
+				}, {
+					CloseCorner = Stocker('UICorner', {
+						CornerRadius = UDim.new(0, 8),
+					}),
+				}),
+				PlaceholderBody = Stocker('TextLabel', {
+					AnchorPoint            = Vector2.new(0.5, 0.5),
+					Position               = UDim2.fromScale(0.5, 0.55),
+					Size                   = UDim2.new(0.85, 0, 0.5, 0),
+					BackgroundTransparency = 1,
+					Font                   = Enum.Font.Gotham,
+					TextSize               = 16,
+					TextWrapped            = true,
+					TextColor3             = Color3.fromRGB(185, 196, 224),
+					Text                   = `{Title} content coming soon.`,
+				}),
+			}),
+		}),
 	});
 
-	Cacher('UIStroke', 'Stroke', Frame, {
-		Color     = Color3.fromRGB(139, 124, 255),
-		Thickness = 2,
-	});
+	local BuiltFrame = Stocker.Build(PopUpBlueprint, nil) :: Frame;
 
-	local StateFolder = Cacher('Folder', 'State', Frame);
-	Cacher('BoolValue', 'Opened', StateFolder, { Value = false });
-	Cacher('BoolValue', 'Minimized', StateFolder, { Value = false });
-
-	local HandlersFolder = Cacher('Folder', 'Handlers', Frame);
-	Cacher('TextButton', 'Dragger Button', HandlersFolder, {
-		Size                   = UDim2.new(1, 0, 0, 48),
-		BackgroundTransparency = 1,
-		Text                   = '',
-		ZIndex                 = 3,
-	});
-
-	local ContentFolder = Cacher('Folder', 'Content', Frame);
-	local StaticFrame = Cacher('Frame', 'Static', ContentFolder, {
-		Size                   = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-	});
-
-	local DraggerPill = Cacher('Frame', 'Dragger', StaticFrame, {
-		AnchorPoint      = Vector2.new(0.5, 0),
-		Position         = UDim2.new(0.5, 0, 0, 8),
-		Size             = UDim2.fromScale(0.12, 0.025),
-		BackgroundColor3 = Color3.fromRGB(180, 190, 220),
-	});
-	Cacher('UICorner', 'PillCorner', DraggerPill, {
-		CornerRadius = UDim.new(1, 0),
-	});
-
-	Cacher('TextLabel', 'Title', StaticFrame, {
-		Position               = UDim2.new(0, 16, 0, 20),
-		Size                   = UDim2.new(1, -64, 0, 32),
-		BackgroundTransparency = 1,
-		Font                   = Enum.Font.GothamBold,
-		TextSize               = 22,
-		TextColor3             = Color3.fromRGB(240, 244, 255),
-		TextXAlignment         = Enum.TextXAlignment.Left,
-		Text                   = Title,
-	});
-
-	local CloseButton = Cacher('TextButton', 'Close', StaticFrame, {
-		AnchorPoint      = Vector2.new(1, 0),
-		Position         = UDim2.new(1, -12, 0, 14),
-		Size             = UDim2.fromOffset(32, 32),
-		BackgroundColor3 = Color3.fromRGB(239, 68, 68),
-		Font             = Enum.Font.GothamBold,
-		TextSize         = 16,
-		TextColor3       = Color3.fromRGB(255, 255, 255),
-		Text             = 'X',
-		ZIndex           = 4,
-	}) :: TextButton;
-
-	Cacher('UICorner', 'CloseCorner', CloseButton, {
-		CornerRadius = UDim.new(0, 8),
-	});
-
-	Cacher('TextLabel', 'PlaceholderBody', StaticFrame, {
-		AnchorPoint            = Vector2.new(0.5, 0.5),
-		Position               = UDim2.fromScale(0.5, 0.55),
-		Size                   = UDim2.new(0.85, 0, 0.5, 0),
-		BackgroundTransparency = 1,
-		Font                   = Enum.Font.Gotham,
-		TextSize               = 16,
-		TextWrapped            = true,
-		TextColor3             = Color3.fromRGB(185, 196, 224),
-		Text                   = `{Title} content coming soon.`,
-	});
-
-	return Frame;
+	return BuiltFrame;
 end
 
 local function BuildPopUpFromContent(PopUpContent: Instance): ()
@@ -242,7 +243,7 @@ local function BindTaggedButton(TargetInstance: Instance): ()
 				local WindowHandle = ActiveWindowManager:GetWindow(ResolvedWindow);
 
 				if WindowHandle then
-					if WindowHandle.Frame.Visible then
+					if WindowHandle.Opened then
 						WindowHandle:Close();
 					else
 						WindowHandle:Open();
@@ -252,11 +253,7 @@ local function BindTaggedButton(TargetInstance: Instance): ()
 				local WindowHandle = ActiveWindowManager:GetWindow(ResolvedWindow);
 
 				if WindowHandle then
-					local StateFolder = WindowHandle.Frame:FindFirstChild('State');
-					local MinimizedValue = StateFolder and StateFolder:FindFirstChild('Minimized') or nil;
-					local CurrentlyMinimized: boolean = (MinimizedValue and MinimizedValue:IsA('BoolValue')) and MinimizedValue.Value or false;
-
-					WindowHandle:SetMinimized(not CurrentlyMinimized);
+					WindowHandle:SetMinimized(not WindowHandle.Minimized);
 				end
 			elseif (ResolvedAction == 'Slide') then
 				ActiveWindowManager:ToggleSetting(
@@ -284,21 +281,21 @@ local function BindNetworkCallbacks(Controller: any): ()
 	local ControllerJanitor = Controller._Janitor;
 
 	---> Soft shutdown and server announcement notifications.
-	Controller._Scope:Spawn(function(): ()
-		local RemotesFolder = ReplicatedStorage:WaitForChild('Remotes', 10.0);
-		local NotifyRemote = (RemotesFolder and RemotesFolder:WaitForChild('NotifyRemote', 10.0))
+	Controller._Scope:WaitFor(function(): (RemoteEvent?)
+		local RemotesFolder = ReplicatedStorage:FindFirstChild('Remotes');
+		local NotifyRemote = (RemotesFolder and RemotesFolder:FindFirstChild('NotifyRemote'))
 			or Library.Communication('NotifyRemote');
 
-		if NotifyRemote and NotifyRemote:IsA('RemoteEvent') then
-			local Connection = NotifyRemote.OnClientEvent:Connect(function(Title: string, Body: string): ()
-				if ActiveWindowManager then
-					ActiveWindowManager:Notify(tostring(Title or ''), tostring(Body or ''), nil);
-				end
-			end);
+		return (NotifyRemote and NotifyRemote:IsA('RemoteEvent')) and NotifyRemote or nil;
+	end, 15.0, 0.2):Then(function(NotifyRemote: RemoteEvent): ()
+		local Connection = NotifyRemote.OnClientEvent:Connect(function(Title: string, Body: string): ()
+			if ActiveWindowManager then
+				ActiveWindowManager:Notify(tostring(Title or ''), tostring(Body or ''), nil);
+			end
+		end);
 
-			ControllerJanitor:Add(Connection, 'Disconnect');
-		end
-	end);
+		ControllerJanitor:Add(Connection, 'Disconnect');
+	end):Catch(function(): () end);
 
 	---> Summon results pushed from SummonServerService via Blink.
 	Controller._Scope:Spawn(function(): ()
@@ -329,9 +326,35 @@ end
 
 
 
+local function CountRegisteredWindows(): (number)
+	if not ActiveWindowManager then
+		return 0;
+	end
+
+	local Count: number = 0;
+
+	for _: string in ActiveWindowManager:GetWindows() do
+		Count += 1;
+	end
+
+	return Count;
+end
+
 local InterfaceController = Constructor.Controller({
 	Name     = 'InterfaceController',
 	Priority = 80,
+
+	ComputedProperties = {
+		Ready = function(_self: any): (boolean)
+			return (ActiveWindowManager ~= nil);
+		end,
+		WindowManager = function(_self: any): (any?)
+			return ActiveWindowManager;
+		end,
+		WindowCount = function(_self: any): (number)
+			return CountRegisteredWindows();
+		end,
+	},
 
 	Initialize = function(self: any): ()
 		local PlayerGUI = LocalPlayer:WaitForChild('PlayerGui');
@@ -365,7 +388,7 @@ local InterfaceController = Constructor.Controller({
 				return nil;
 			end
 
-			local RotateHandle = Pulse.Start({
+			local RotateHandle = Pulse.Raw.Start({
 				Method = function(DeltaTime: number): ()
 					if not RotatingObject.Parent then return end
 
@@ -449,6 +472,21 @@ local InterfaceController = Constructor.Controller({
 	GetWindowManager = function(): (any?)
 		return ActiveWindowManager;
 	end,
+});
+
+Registry.Register('InterfaceController', {
+	Query = function(): ({ Ready: boolean, WindowCount: number })
+		return {
+			Ready       = (ActiveWindowManager ~= nil),
+			WindowCount = CountRegisteredWindows(),
+		};
+	end,
+	Properties = {
+		Count = CountRegisteredWindows,
+		Ready = function(): (boolean)
+			return (ActiveWindowManager ~= nil);
+		end,
+	},
 });
 
 

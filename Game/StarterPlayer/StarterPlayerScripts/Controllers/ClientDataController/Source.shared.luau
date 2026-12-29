@@ -7,6 +7,7 @@ local Library = require(ReplicatedStorage.Library);
 
 local Constructor = Library.Module.Constructor;
 local Services = Library.Module.Services;
+local Registry = Library.Module.Registry;
 local Replicator = Library.Module.Replicator;
 local Blink = Library.Module.Blink;
 local Promiser = Library.Module.Promiser;
@@ -30,6 +31,31 @@ ClientDataController = Constructor.Controller({
 	Priority    = 100,
 	AutoSignals = { 'StoreReady' },
 
+	ComputedProperties = {
+		Ready = function(_self: any): (boolean)
+			return IsReady;
+		end,
+		Store = function(_self: any): (any?)
+			return ActiveStore;
+		end,
+		Keys = function(_self: any): ({ string })
+			return ActiveStore and ActiveStore.Keys or { };
+		end,
+	},
+
+	RawMethods = {
+		GetStore = function(): (any?)
+			return ActiveStore;
+		end,
+		Get = function(DotPath: string?): (any)
+			if not ActiveStore then
+				return nil;
+			end
+
+			return ActiveStore.Raw:Get(DotPath);
+		end,
+	},
+
 	Start = function(self: any): ()
 		self._Scope:Spawn(function(): ()
 			local EndpointSuccess: boolean, Endpoint: any = Blunderer.Try(function(): (any)
@@ -45,17 +71,18 @@ ClientDataController = Constructor.Controller({
 		end);
 
 		local ChannelName: string = `PlayerProfile_{LocalPlayer.UserId}`;
-		local LoadedStore = Replicator.WaitForStore(ChannelName, 20.0);
 
-		if not LoadedStore then
-			Logger.Warn(`Timed out waiting for replicated profile channel '{ChannelName}'.`, 'ClientDataController');
+		self._Scope:Track(Replicator.WaitForStoreAsynchronously(ChannelName, 20.0))
+			:Then(function(LoadedStore: any): ()
+				if not LoadedStore then return end
 
-			return;
-		end
-
-		ActiveStore = LoadedStore;
-		IsReady = true;
-		ClientDataController.StoreReady:Fire(LoadedStore);
+				ActiveStore = LoadedStore;
+				IsReady = true;
+				ClientDataController.StoreReady:Fire(LoadedStore);
+			end)
+			:Catch(function(ErrorReason: any): ()
+				Logger.Warn(`Timed out waiting for replicated profile channel '{ChannelName}': {tostring(ErrorReason)}`, 'ClientDataController');
+			end);
 	end,
 
 	Shutdown = function(_self: any): ()
@@ -70,14 +97,14 @@ ClientDataController = Constructor.Controller({
 
 	WhenReady = function(): (any)
 		if IsReady and ActiveStore then
-			return Promiser.Resolve(ActiveStore);
+			return Promiser.Raw.Resolve(ActiveStore);
 		end
 
 		if ClientDataController.StoreReady then
 			return Promiser.FromEvent(ClientDataController.StoreReady);
 		end
 
-		return Promiser.Reject('[ClientDataController] Not initialized yet.');
+		return Promiser.Raw.Reject('[ClientDataController] Not initialized yet.');
 	end,
 
 	WaitForReady = function(): (any?)
@@ -152,6 +179,20 @@ ClientDataController = Constructor.Controller({
 			SetDataEndpoint:FireServer({ DotPath }, { NewValue });
 		end
 	end,
+});
+
+Registry.Register('ClientDataController', {
+	Query = function(): ({ Ready: boolean, Keys: { string } })
+		return {
+			Ready = IsReady,
+			Keys  = ActiveStore and ActiveStore.Keys or { },
+		};
+	end,
+	Properties = {
+		Ready = function(): (boolean)
+			return IsReady;
+		end,
+	},
 });
 
 

@@ -6,13 +6,15 @@ local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
 local Constructor = Library.Module.Constructor;
+local Registry = Library.Module.Registry;
 local Observer = Library.Module.Observer;
-local Janitor = Library.Module.Janitor;
+
+local TrackedCharacterCount: number = 0;
 
 
 
-local function BindOverheadInterface(TargetPlayer: Player, Character: Model): (() -> ())
-	local CharacterJanitor = Janitor.New();
+local function BindOverheadInterface(ControllerJanitor: any, TargetPlayer: Player, Character: Model): (() -> ())
+	local CharacterJanitor = ControllerJanitor:CreateChild();
 	local InformationBillboard = Character:WaitForChild('Player Information', 10.0);
 	local HeadPart = Character:WaitForChild('Head', 10.0);
 
@@ -22,6 +24,7 @@ local function BindOverheadInterface(TargetPlayer: Player, Character: Model): ((
 		return function(): () end;
 	end
 
+	TrackedCharacterCount += 1;
 	InformationBillboard.Adornee = HeadPart;
 
 	local DisplayNameLabel = InformationBillboard:FindFirstChild('DisplayName');
@@ -44,7 +47,14 @@ local function BindOverheadInterface(TargetPlayer: Player, Character: Model): ((
 		end
 	end), true);
 
+	local Released: boolean = false;
+
 	return function(): ()
+		if not Released then
+			Released = true;
+			TrackedCharacterCount = math.max(0, (TrackedCharacterCount - 1));
+		end
+
 		CharacterJanitor:Destroy();
 	end;
 end
@@ -55,9 +65,36 @@ local OverheadController = Constructor.Controller({
 	Name     = 'OverheadController',
 	Priority = 25,
 
+	ComputedProperties = {
+		TrackedCount = function(_self: any): (number)
+			return TrackedCharacterCount;
+		end,
+	},
+
 	Start = function(self: any): ()
-		self._Janitor:Add(Observer.ObserveCharacter(BindOverheadInterface), true);
+		local ControllerJanitor = self._Janitor;
+
+		ControllerJanitor:Add(Observer.ObserveCharacter(function(TargetPlayer: Player, Character: Model): (() -> ())
+			return BindOverheadInterface(ControllerJanitor, TargetPlayer, Character);
+		end), true);
 	end,
+
+	Shutdown = function(_self: any): ()
+		TrackedCharacterCount = 0;
+	end,
+});
+
+Registry.Register('OverheadController', {
+	Query = function(): ({ TrackedCount: number })
+		return {
+			TrackedCount = TrackedCharacterCount,
+		};
+	end,
+	Properties = {
+		Count = function(): (number)
+			return TrackedCharacterCount;
+		end,
+	},
 });
 
 
