@@ -34,13 +34,13 @@ export type WindowHandle = {
 	Frame:                GuiObject,
 	Defaults:             WindowDefaults,
 	OpenedChanged:        any,
-	Open:                 ((self: WindowHandle, FromProximity: boolean?) -> ()),
-	Close:                ((self: WindowHandle, FromProximity: boolean?) -> ()),
-	SetMinimized:         ((self: WindowHandle, IsMinimized: boolean) -> ()),
-	RestoreDefaults:      ((self: WindowHandle) -> ()),
-	SetProximityPeek:     ((self: WindowHandle, IsPeeking: boolean) -> ()),
+	Open:                 ((self: WindowHandle, FromProximity: boolean?) -> (WindowHandle)),
+	Close:                ((self: WindowHandle, FromProximity: boolean?) -> (WindowHandle)),
+	SetMinimized:         ((self: WindowHandle, IsMinimized: boolean) -> (WindowHandle)),
+	RestoreDefaults:      ((self: WindowHandle) -> (WindowHandle)),
+	SetProximityPeek:     ((self: WindowHandle, IsPeeking: boolean) -> (WindowHandle)),
 	SetProximityProgress: ((self: WindowHandle, Progress: number, AutoOpenThreshold: number?) -> ()),
-	Focus:                ((self: WindowHandle) -> ()),
+	Focus:                ((self: WindowHandle) -> (WindowHandle)),
 	Destroy:              ((self: WindowHandle) -> ()),
 };
 
@@ -569,11 +569,13 @@ function WindowClass:_BindParallaxBackground(): ()
 	self._Janitor:Add(MoveConnection, 'Disconnect');
 end
 
-function WindowClass:Focus(): ()
+function WindowClass:Focus(): (WindowHandle)
 	self:_SyncZOrder(true);
+
+	return (self :: any) :: WindowHandle;
 end
 
-function WindowClass:Open(FromProximity: boolean?): ()
+function WindowClass:Open(FromProximity: boolean?): (WindowHandle)
 	self:Focus();
 	self._IsPeeking = false;
 	self._Opened = true;
@@ -594,9 +596,11 @@ function WindowClass:Open(FromProximity: boolean?): ()
 
 	self:_TweenPosition(self.Defaults.Position, 0.45);
 	self.OpenedChanged:Fire(true);
+
+	return (self :: any) :: WindowHandle;
 end
 
-function WindowClass:Close(FromProximity: boolean?): ()
+function WindowClass:Close(FromProximity: boolean?): (WindowHandle)
 	self._IsPeeking = false;
 	self._Opened = false;
 	self._ProximityOpened = false;
@@ -616,7 +620,7 @@ function WindowClass:Close(FromProximity: boolean?): ()
 		self:_SyncZOrder(false);
 		self.OpenedChanged:Fire(false);
 
-		return;
+		return (self :: any) :: WindowHandle;
 	end
 
 	local CloseTween = self:_TweenPosition(self:_ComputeBottomPeekPosition(-32), 0.35);
@@ -630,11 +634,15 @@ function WindowClass:Close(FromProximity: boolean?): ()
 	end);
 
 	self.OpenedChanged:Fire(false);
+
+	return (self :: any) :: WindowHandle;
 end
 
-function WindowClass:SetProximityPeek(IsPeeking: boolean): ()
+function WindowClass:SetProximityPeek(IsPeeking: boolean): (WindowHandle)
 	if IsPeeking then
-		if self._Opened then return end
+		if self._Opened then
+			return (self :: any) :: WindowHandle;
+		end
 
 		self:Focus();
 		self._IsPeeking = true;
@@ -656,6 +664,8 @@ function WindowClass:SetProximityPeek(IsPeeking: boolean): ()
 			self:Close(true);
 		end
 	end
+
+	return (self :: any) :: WindowHandle;
 end
 
 function WindowClass:SetProximityProgress(Progress: number, AutoOpenThreshold: number?): ()
@@ -709,7 +719,7 @@ function WindowClass:SetProximityProgress(Progress: number, AutoOpenThreshold: n
 	self:_TweenPosition(TargetPosition, 0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
 end
 
-function WindowClass:SetMinimized(IsMinimized: boolean): ()
+function WindowClass:SetMinimized(IsMinimized: boolean): (WindowHandle)
 	self:Focus();
 	self._Minimized = IsMinimized;
 
@@ -726,9 +736,11 @@ function WindowClass:SetMinimized(IsMinimized: boolean): ()
 	self:_CancelTransformTweens();
 	self:_TweenPosition(TargetPosition, 0.4);
 	self:_TweenSize(TargetSize, 0.4);
+
+	return (self :: any) :: WindowHandle;
 end
 
-function WindowClass:RestoreDefaults(): ()
+function WindowClass:RestoreDefaults(): (WindowHandle)
 	self:Focus();
 	self._IsPeeking = false;
 	self._Minimized = false;
@@ -749,6 +761,8 @@ function WindowClass:RestoreDefaults(): ()
 
 		TweenManager.Play(Constraint, { AspectRatio = self.Defaults.AspectRatio }, 0.35);
 	end
+
+	return (self :: any) :: WindowHandle;
 end
 
 function WindowClass:Destroy(): ()

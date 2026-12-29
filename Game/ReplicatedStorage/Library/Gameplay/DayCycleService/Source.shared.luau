@@ -14,8 +14,8 @@ export type DayCycleConfiguration = {
 
 export type DayCycleServiceObject = {
 	AdvanceTime: ((self: DayCycleServiceObject, DeltaGameSeconds: number) -> (string)),
-	Start:       ((self: DayCycleServiceObject) -> ()),
-	Stop:        ((self: DayCycleServiceObject) -> ()),
+	Start:       ((self: DayCycleServiceObject) -> (DayCycleServiceObject)),
+	Stop:        ((self: DayCycleServiceObject) -> (DayCycleServiceObject)),
 	Destroy:     ((self: DayCycleServiceObject) -> ()),
 };
 
@@ -90,8 +90,10 @@ function DayCycleService:AdvanceTime(DeltaGameSeconds: number): (string)
 	return FormattedTime;
 end
 
-function DayCycleService:Start(): ()
-	if self._Destroyed or self._Running then return end
+function DayCycleService:Start(): (DayCycleServiceObject)
+	if self._Destroyed or self._Running then
+		return (self :: any) :: DayCycleServiceObject;
+	end
 
 	self._Running = true;
 
@@ -104,13 +106,19 @@ function DayCycleService:Start(): ()
 	});
 
 	self._Janitor:Add(Handle, 'Stop', 'DayCyclePulse');
+
+	return (self :: any) :: DayCycleServiceObject;
 end
 
-function DayCycleService:Stop(): ()
-	if not self._Running then return end
+function DayCycleService:Stop(): (DayCycleServiceObject)
+	if not self._Running then
+		return (self :: any) :: DayCycleServiceObject;
+	end
 
 	self._Running = false;
 	self._Janitor:Cleanup();
+
+	return (self :: any) :: DayCycleServiceObject;
 end
 
 function DayCycleService:Destroy(): ()

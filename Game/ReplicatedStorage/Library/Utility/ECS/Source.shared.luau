@@ -24,10 +24,10 @@ export type WorldObject = {
 	Query:          ((self: WorldObject, ComponentNames: { string }) -> (() -> (number?, ... any))),
 	OnAdded:        ((self: WorldObject, ComponentName: string, Callback: ((Entity: number, Value: any) -> ())) -> (any)),
 	OnRemoved:      ((self: WorldObject, ComponentName: string, Callback: ((Entity: number, OldValue: any) -> ())) -> (any)),
-	RegisterSystem: ((self: WorldObject, Definition: SystemDefinition) -> ()),
+	RegisterSystem: ((self: WorldObject, Definition: SystemDefinition) -> (WorldObject)),
 	Step:           ((self: WorldObject, DeltaTime: number) -> ()),
-	Start:          ((self: WorldObject, SignalType: string?) -> ()),
-	Stop:           ((self: WorldObject) -> ()),
+	Start:          ((self: WorldObject, SignalType: string?) -> (WorldObject)),
+	Stop:           ((self: WorldObject) -> (WorldObject)),
 	Destroy:        ((self: WorldObject) -> ()),
 };
 
@@ -260,7 +260,7 @@ function ECS:OnRemoved(ComponentName: string, Callback: ((Entity: number, OldVal
 	return TargetSignal:Connect(Callback);
 end
 
-function ECS:RegisterSystem(Definition: SystemDefinition): ()
+function ECS:RegisterSystem(Definition: SystemDefinition): (WorldObject)
 	Ensurer.Rules({
 		{ Definition, 'table' },
 		{ Definition.Name, 'string' },
@@ -269,6 +269,8 @@ function ECS:RegisterSystem(Definition: SystemDefinition): ()
 
 	table.insert(self._Systems, Definition);
 	self._SystemsDirty = true;
+
+	return (self :: any) :: WorldObject;
 end
 
 function ECS:Step(DeltaTime: number): ()
@@ -287,8 +289,10 @@ function ECS:Step(DeltaTime: number): ()
 	end
 end
 
-function ECS:Start(SignalType: string?): ()
-	if self._Destroyed then return end
+function ECS:Start(SignalType: string?): (WorldObject)
+	if self._Destroyed then
+		return (self :: any) :: WorldObject;
+	end
 
 	local Handle = Pulse.Start({
 		Method = function(DeltaTime: number): ()
@@ -300,10 +304,14 @@ function ECS:Start(SignalType: string?): ()
 	});
 
 	self._Janitor:Add(Handle, 'Stop', 'SystemPulse');
+
+	return (self :: any) :: WorldObject;
 end
 
-function ECS:Stop(): ()
+function ECS:Stop(): (WorldObject)
 	self._Janitor:Remove('SystemPulse');
+
+	return (self :: any) :: WorldObject;
 end
 
 function ECS:Destroy(): ()

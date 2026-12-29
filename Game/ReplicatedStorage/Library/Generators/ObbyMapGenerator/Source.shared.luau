@@ -34,7 +34,9 @@ export type ObbyConfiguration = {
 export type ObbyGeneratorObject = {
 	Seed:           number,
 	Generate:       ((self: ObbyGeneratorObject, SeedOverride: number?) -> (Folder)),
+	GenerateAsync:  ((self: ObbyGeneratorObject, SeedOverride: number?) -> (any)),
 	Reset:          ((self: ObbyGeneratorObject, RequestingPlayer: Player?, SeedOverride: number?) -> (boolean, Folder?)),
+	ResetAsync:     ((self: ObbyGeneratorObject, RequestingPlayer: Player?, SeedOverride: number?) -> (any)),
 	GetCheckpoints: ((self: ObbyGeneratorObject) -> ({ BasePart })),
 	Destroy:        ((self: ObbyGeneratorObject) -> ()),
 };
@@ -53,6 +55,7 @@ local Services = Library.Module.Services;
 local Dimensions = Library.Module.Dimensions;
 local Janitor = Library.Module.Janitor;
 local Observer = Library.Module.Observer;
+local Spawner = Library.Module.Spawner;
 local Mathematics = Library.Module.Mathematics;
 local Debouncer = Library.Module.Debouncer;
 local Cacher = Library.Module.Cacher;
@@ -509,6 +512,12 @@ function ObbyMapGenerator:Generate(SeedOverride: number?): (Folder)
 	return MapFolder;
 end
 
+function ObbyMapGenerator:GenerateAsync(SeedOverride: number?): (any)
+	return Spawner.Run(function(): (Folder)
+		return self:Generate(SeedOverride);
+	end);
+end
+
 function ObbyMapGenerator:Reset(RequestingPlayer: Player?, SeedOverride: number?): (boolean, Folder?)
 	if self._Destroyed then
 		return false, nil;
@@ -525,6 +534,18 @@ function ObbyMapGenerator:Reset(RequestingPlayer: Player?, SeedOverride: number?
 	local GeneratedFolder = self:Generate(NewSeed);
 
 	return true, GeneratedFolder;
+end
+
+function ObbyMapGenerator:ResetAsync(RequestingPlayer: Player?, SeedOverride: number?): (any)
+	return Spawner.Run(function(): (Folder)
+		local DidReset: boolean, FolderInstance: Folder? = self:Reset(RequestingPlayer, SeedOverride);
+
+		if not DidReset or not FolderInstance then
+			error('[ObbyMapGenerator] Reset rejected (cooldown active or generator destroyed).');
+		end
+
+		return FolderInstance;
+	end);
 end
 
 function ObbyMapGenerator:GetCheckpoints(): ({ BasePart })

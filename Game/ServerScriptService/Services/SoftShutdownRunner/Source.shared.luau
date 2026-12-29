@@ -1,13 +1,6 @@
 --!strict
 
----> Resolves the migration PlaceId concurrently during Start() and launches SoftShutdownService wired to DataService.ReleaseAll and Bootstrapper.
-
-local SoftShutdownRunner = {
-	Name     = 'SoftShutdownRunner',
-	Priority = 50,
-};
-
-
+---> Constructor.Service resolving the migration PlaceId concurrently during Start() and launching SoftShutdownService wired to DataService.ReleaseAll and Bootstrapper.
 
 local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local ServerScriptService = game:GetService('ServerScriptService');
@@ -15,6 +8,7 @@ local ServerScriptService = game:GetService('ServerScriptService');
 local Library = require(ReplicatedStorage.Library);
 local DataService = require(ServerScriptService:WaitForChild('Services'):WaitForChild('DataService'));
 
+local Constructor = Library.Module.Constructor;
 local Services = Library.Module.Services;
 local Settings = Library.Module.Settings;
 local SoftShutdownService = Library.Module.SoftShutdownService;
@@ -73,28 +67,37 @@ end
 
 
 
-function SoftShutdownRunner.Initialize(): ()
-	NotifyRemote = EnsureNotifyRemote();
-end
+local SoftShutdownRunner = Constructor.Service({
+	Name     = 'SoftShutdownRunner',
+	Priority = 50,
 
-function SoftShutdownRunner.Start(): ()
-	local MigrationPlaceIdentifier: number = ResolvePlaceIdentifierByName(ShutdownSettings.MigrationPlaceName) or game.PlaceId;
+	Initialize = function(_self: any): ()
+		NotifyRemote = EnsureNotifyRemote();
+	end,
 
-	ActiveService = SoftShutdownService.New({
-		NotifyRemote          = NotifyRemote or EnsureNotifyRemote(),
-		TargetPlaceIdentifier = MigrationPlaceIdentifier,
-		UseReservedServer     = true,
-		BindOnClose           = true,
-		ShutdownTopic         = ShutdownSettings.ShutdownTopic,
-		BroadcastTopic        = ShutdownSettings.BroadcastTopic,
-		OnSaveAllPlayers      = function(): ()
-			DataService.ReleaseAll();
-		end,
-	});
+	Start = function(self: any): ()
+		local MigrationPlaceIdentifier: number = ResolvePlaceIdentifierByName(ShutdownSettings.MigrationPlaceName) or game.PlaceId;
 
-	ActiveService:Start();
-	Logger.Print('SoftShutdownService started.', 'SoftShutdownRunner');
-end
+		ActiveService = SoftShutdownService.New({
+			NotifyRemote          = NotifyRemote or EnsureNotifyRemote(),
+			TargetPlaceIdentifier = MigrationPlaceIdentifier,
+			UseReservedServer     = true,
+			BindOnClose           = true,
+			ShutdownTopic         = ShutdownSettings.ShutdownTopic,
+			BroadcastTopic        = ShutdownSettings.BroadcastTopic,
+			OnSaveAllPlayers      = function(): ()
+				DataService.ReleaseAll();
+			end,
+		}):Start();
+
+		self._Janitor:Add(ActiveService, 'Destroy');
+		Logger.Print('SoftShutdownService started.', 'SoftShutdownRunner');
+	end,
+
+	Shutdown = function(_self: any): ()
+		ActiveService = nil;
+	end,
+});
 
 
 

@@ -1,14 +1,6 @@
 --!strict
 
----> Unified server player-data service combining ProfileManager session locking, Replicator sync, schema migrations, Gamepass tracking, Badge awards, and strict SetDataFromClient validation.
-
-local DataService = {
-	Name          = 'DataService',
-	Priority      = 100,
-	ProfileLoaded = nil :: any,
-};
-
-
+---> Constructor.Service for server player-data combining ProfileManager session locking, Replicator sync, schema migrations, Gamepass tracking, Badge awards, and strict SetDataFromClient validation.
 
 export type ClientFieldRule = (string | { any });
 
@@ -23,13 +15,12 @@ export type GamepassEntry = {
 local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
+local Constructor = Library.Module.Constructor;
 local Services = Library.Module.Services;
 local ProfileManager = Library.Module.ProfileManager;
 local DataConstructor = Library.Module.DataConstructor;
 local Replicator = Library.Module.Replicator;
-local Blink = Library.Module.Blink;
 local Observer = Library.Module.Observer;
-local Signal = Library.Module.Signal;
 local Table = Library.Module.Table;
 local Blunderer = Library.Module.Blunderer;
 local Ensurer = Library.Module.Ensurer;
@@ -54,9 +45,6 @@ local DefaultRankValue: number = 1;
 local Profiles: any = nil;
 local ActiveProfilesByPlayer: { [Player]: any } = { };
 local ActiveChannelsByPlayer: { [Player]: any } = { };
-local SetDataEndpoint: any = nil;
-local GamepassPurchaseConnection: RBXScriptConnection? = nil;
-local StopPlayerObserver: (() -> ())? = nil;
 local RankDataPath: string = 'Rank';
 
 
@@ -134,7 +122,6 @@ local function ValidateClientBatch(Keys: { any }, NewValues: { any }): (boolean,
 			return false, `Non-string key at index {Index}.`;
 		end
 
-		---> Prefer exact dot-path rule; fall back to leaf key only for legacy ClientModifiableData tables.
 		local Rule: ClientFieldRule? = ClientModifiableData[RawKey];
 
 		if not Rule then
@@ -193,7 +180,6 @@ local function MigrateProfileSchema(ProfileStore: any): ()
 		return;
 	end
 
-	---> Copy existing values into a fresh schema store so nested arrays preserve integer keys.
 	local MigratedStore = DataConstructor.New(PlayerDefaults, nil);
 
 	for EntryKey: string, OldPath: string in OldIndexMap do
@@ -215,7 +201,7 @@ local function MigrateProfileSchema(ProfileStore: any): ()
 	MigratedStore:Destroy();
 end
 
-local function PublishCurrentIndexVersion(): ()
+local function PublishCurrentIndexVersion(Scope: any): ()
 	if not PlayerDefaultsIndex then return end
 
 	local TargetVersion: number? = tonumber(PlayerDefaultsIndex['Index Version']);
@@ -223,7 +209,7 @@ local function PublishCurrentIndexVersion(): ()
 
 	if not TargetVersion or not CurrentIndexMap then return end
 
-	task.spawn(function(): ()
+	Scope:Spawn(function(): ()
 		local MetadataStore = DataStoreService:GetDataStore(DatabaseName);
 		local Success: boolean = Blunderer.Try(function(): ()
 			MetadataStore:UpdateAsync(`SettingsIndex.{TargetVersion}`, function(_Previous: any): (any)
@@ -285,184 +271,197 @@ end
 
 
 
-function DataService.Initialize(): ()
-	DataService.ProfileLoaded = Signal.New();
-	RankDataPath = ResolveSchemaPath('Rank');
+local DataService: any;
 
-	Profiles = ProfileManager.New({
-		StoreName         = DatabaseName,
-		Template          = PlayerDefaults,
-		OnSessionConflict = function(ProfileKey: string): ()
-			local UserIdentifier: number? = tonumber(string.match(ProfileKey, '(%d+)$'));
-			local TargetPlayer: Player? = UserIdentifier and Players:GetPlayerByUserId(UserIdentifier) or nil;
+DataService = Constructor.Service({
+	Name        = 'DataService',
+	Priority    = 100,
+	AutoSignals = { 'ProfileLoaded' },
 
-			if TargetPlayer then
-				TargetPlayer:Kick('Your session was opened on another server.');
-			end
-		end,
-	});
+	Client = {
+		SetDataFromClient = {
+			Name             = 'SetDataFromClient',
+			Schema           = { 'Table', 'Table' },
+			RateLimitSeconds = 0.25,
+		},
+	},
 
-	SetDataEndpoint = Blink.Define({
-		Name             = 'SetDataFromClient',
-		Schema           = { 'Table', 'Table' },
-		RateLimitSeconds = 0.25,
-	});
+	Initialize = function(self: any): ()
+		RankDataPath = ResolveSchemaPath('Rank');
 
-	SetDataEndpoint:OnServerEvent(HandleClientSetData);
-	PublishCurrentIndexVersion();
-end
+		Profiles = ProfileManager.New({
+			StoreName         = DatabaseName,
+			Template          = PlayerDefaults,
+			OnSessionConflict = function(ProfileKey: string): ()
+				local UserIdentifier: number? = tonumber(string.match(ProfileKey, '(%d+)$'));
+				local TargetPlayer: Player? = UserIdentifier and Players:GetPlayerByUserId(UserIdentifier) or nil;
 
-function DataService.Start(): ()
-	Profiles:Start();
+				if TargetPlayer then
+					TargetPlayer:Kick('Your session was opened on another server.');
+				end
+			end,
+		});
 
-	GamepassPurchaseConnection = MarketplaceService.PromptGamePassPurchaseFinished:Connect(
-		function(PurchasingPlayer: Player, GamepassIdentifier: number, WasPurchased: boolean): ()
-			if not WasPurchased then return end
+		self._Janitor:Add(self.Client.SetDataFromClient:OnServerEvent(HandleClientSetData), 'Disconnect');
+		PublishCurrentIndexVersion(self._Scope);
+	end,
 
-			local Profile = ActiveProfilesByPlayer[PurchasingPlayer];
+	Start = function(self: any): ()
+		Profiles:Start();
 
-			if not Profile then return end
+		self._Janitor:Add(MarketplaceService.PromptGamePassPurchaseFinished:Connect(
+			function(PurchasingPlayer: Player, GamepassIdentifier: number, WasPurchased: boolean): ()
+				if not WasPurchased then return end
 
-			for _: number, Entry in Gamepasses do
-				if (GetGamepassIdentifier(Entry) == GamepassIdentifier) then
-					Profile.Store:Set(`Gamepasses.{Entry.Name}`, true);
+				local Profile = ActiveProfilesByPlayer[PurchasingPlayer];
 
-					break;
+				if not Profile then return end
+
+				for _: number, Entry in Gamepasses do
+					if (GetGamepassIdentifier(Entry) == GamepassIdentifier) then
+						Profile.Store:Set(`Gamepasses.{Entry.Name}`, true);
+
+						break;
+					end
 				end
 			end
-		end
-	);
+		), 'Disconnect');
 
-	StopPlayerObserver = Observer.ObservePlayer(function(JoinedPlayer: Player): (() -> ())
-		local ProfileKey: string = tostring(JoinedPlayer.UserId);
-		local LoadedProfile = Profiles:LoadProfile(ProfileKey);
+		self._Janitor:Add(Observer.ObservePlayer(function(JoinedPlayer: Player): (() -> ())
+			local ProfileKey: string = tostring(JoinedPlayer.UserId);
+			local LoadedProfile = Profiles:LoadProfile(ProfileKey);
 
-		if not LoadedProfile then
-			if JoinedPlayer:IsDescendantOf(Players) then
-				JoinedPlayer:Kick('Unable to load your saved data right now. Please rejoin.');
+			if not LoadedProfile then
+				if JoinedPlayer:IsDescendantOf(Players) then
+					JoinedPlayer:Kick('Unable to load your saved data right now. Please rejoin.');
+				end
+
+				return function(): () end;
 			end
 
-			return function(): () end;
-		end
+			if not JoinedPlayer:IsDescendantOf(Players) then
+				LoadedProfile:Release();
 
-		if not JoinedPlayer:IsDescendantOf(Players) then
-			LoadedProfile:Release();
-
-			return function(): () end;
-		end
-
-		MigrateProfileSchema(LoadedProfile.Store);
-		LoadedProfile.Store:Set('ID', JoinedPlayer.UserId);
-
-		ActiveProfilesByPlayer[JoinedPlayer] = LoadedProfile;
-
-		JoinedPlayer:SetAttribute('Rank', ResolveRankAttributeValue(LoadedProfile.Store:Get(RankDataPath)));
-		LoadedProfile.Store:OnChanged(RankDataPath, function(NewRank: any): ()
-			JoinedPlayer:SetAttribute('Rank', ResolveRankAttributeValue(NewRank));
-		end);
-
-		ActiveChannelsByPlayer[JoinedPlayer] = Replicator.Publish(
-			`PlayerProfile_{JoinedPlayer.UserId}`,
-			LoadedProfile.Store,
-			JoinedPlayer
-		);
-
-		local WelcomeBadgeIdentifier: number? = Badges['Welcome!'];
-
-		if WelcomeBadgeIdentifier then
-			task.spawn(ProfileManager.AwardBadge, JoinedPlayer, WelcomeBadgeIdentifier);
-		end
-
-		task.spawn(SyncGamepasses, JoinedPlayer, LoadedProfile.Store);
-
-		DataService.ProfileLoaded:Fire(JoinedPlayer, LoadedProfile);
-
-		return function(): ()
-			local Channel = ActiveChannelsByPlayer[JoinedPlayer];
-			ActiveChannelsByPlayer[JoinedPlayer] = nil;
-
-			if Channel then
-				Channel:Destroy();
+				return function(): () end;
 			end
 
-			local ActiveProfile = ActiveProfilesByPlayer[JoinedPlayer];
-			ActiveProfilesByPlayer[JoinedPlayer] = nil;
+			MigrateProfileSchema(LoadedProfile.Store);
+			LoadedProfile.Store:Set('ID', JoinedPlayer.UserId);
 
-			if ActiveProfile and ActiveProfile:IsActive() then
-				ActiveProfile:Release();
+			ActiveProfilesByPlayer[JoinedPlayer] = LoadedProfile;
+
+			JoinedPlayer:SetAttribute('Rank', ResolveRankAttributeValue(LoadedProfile.Store:Get(RankDataPath)));
+			LoadedProfile.Store:OnChanged(RankDataPath, function(NewRank: any): ()
+				JoinedPlayer:SetAttribute('Rank', ResolveRankAttributeValue(NewRank));
+			end);
+
+			ActiveChannelsByPlayer[JoinedPlayer] = Replicator.Publish(
+				`PlayerProfile_{JoinedPlayer.UserId}`,
+				LoadedProfile.Store,
+				JoinedPlayer
+			);
+
+			local WelcomeBadgeIdentifier: number? = Badges['Welcome!'];
+
+			if WelcomeBadgeIdentifier then
+				self._Scope:Spawn(ProfileManager.AwardBadge, JoinedPlayer, WelcomeBadgeIdentifier);
 			end
-		end;
-	end);
-end
 
-function DataService.GetProfile(TargetPlayer: Player): (any?)
-	return ActiveProfilesByPlayer[TargetPlayer];
-end
+			self._Scope:Spawn(SyncGamepasses, JoinedPlayer, LoadedProfile.Store);
 
-function DataService.GetStore(TargetPlayer: Player): (any?)
-	local Profile = ActiveProfilesByPlayer[TargetPlayer];
+			DataService.ProfileLoaded:Fire(JoinedPlayer, LoadedProfile);
 
-	return Profile and Profile.Store or nil;
-end
+			return function(): ()
+				local Channel = ActiveChannelsByPlayer[JoinedPlayer];
+				ActiveChannelsByPlayer[JoinedPlayer] = nil;
 
-function DataService.GetStatistic(TargetPlayer: Player, StatisticName: string): (any)
-	Ensurer.Rules({
-		{ TargetPlayer, 'Player', 'IsA' },
-		{ StatisticName, 'string' },
-	});
+				if Channel then
+					Channel:Destroy();
+				end
 
-	local Store = DataService.GetStore(TargetPlayer);
+				local ActiveProfile = ActiveProfilesByPlayer[JoinedPlayer];
+				ActiveProfilesByPlayer[JoinedPlayer] = nil;
 
-	if not Store then
-		return (StatisticName == 'Luck') and 0.0 or nil;
-	end
+				if ActiveProfile and ActiveProfile:IsActive() then
+					ActiveProfile:Release();
+				end
+			end;
+		end), true);
+	end,
 
-	if (StatisticName == 'Luck') then
-		local HasNoble: boolean = (Store:Get('Gamepasses.Noble') == true);
-		local HasLucky: boolean = (Store:Get('Gamepasses.Lucky') == true);
-		local LuckLevel: number = tonumber(Store:Get('Upgrades.Luck')) or 0.0;
-		local LuckBoost: number = tonumber(Store:Get('Inventory.Boosts.Luck.Stacked')) or 0.0;
+	Shutdown = function(_self: any): ()
+		DataService.ReleaseAll();
+	end,
 
-		local TotalLuck: number = LuckLevel;
+	GetProfile = function(TargetPlayer: Player): (any?)
+		return ActiveProfilesByPlayer[TargetPlayer];
+	end,
 
-		if HasNoble then
-			TotalLuck += 1.0;
+	GetStore = function(TargetPlayer: Player): (any?)
+		local Profile = ActiveProfilesByPlayer[TargetPlayer];
+
+		return Profile and Profile.Store or nil;
+	end,
+
+	GetStatistic = function(TargetPlayer: Player, StatisticName: string): (any)
+		Ensurer.Rules({
+			{ TargetPlayer, 'Player', 'IsA' },
+			{ StatisticName, 'string' },
+		});
+
+		local Store = DataService.GetStore(TargetPlayer);
+
+		if not Store then
+			return (StatisticName == 'Luck') and 0.0 or nil;
 		end
 
-		if HasLucky then
-			TotalLuck += 1.0;
+		if (StatisticName == 'Luck') then
+			local HasNoble: boolean = (Store:Get('Gamepasses.Noble') == true);
+			local HasLucky: boolean = (Store:Get('Gamepasses.Lucky') == true);
+			local LuckLevel: number = tonumber(Store:Get('Upgrades.Luck')) or 0.0;
+			local LuckBoost: number = tonumber(Store:Get('Inventory.Boosts.Luck.Stacked')) or 0.0;
+
+			local TotalLuck: number = LuckLevel;
+
+			if HasNoble then
+				TotalLuck += 1.0;
+			end
+
+			if HasLucky then
+				TotalLuck += 1.0;
+			end
+
+			if (LuckBoost > 0.0) then
+				TotalLuck += LuckBoost;
+			end
+
+			return TotalLuck;
 		end
 
-		if (LuckBoost > 0.0) then
-			TotalLuck += LuckBoost;
+		return nil;
+	end,
+
+	SaveAll = function(): ()
+		for _: Player, ActiveProfile in table.clone(ActiveProfilesByPlayer) do
+			if ActiveProfile:IsActive() then
+				ActiveProfile:Save();
+			end
+		end
+	end,
+
+	ReleaseAll = function(): ()
+		for TargetPlayer: Player, Channel in table.clone(ActiveChannelsByPlayer) do
+			ActiveChannelsByPlayer[TargetPlayer] = nil;
+			Channel:Destroy();
 		end
 
-		return TotalLuck;
-	end
-
-	return nil;
-end
-
-function DataService.SaveAll(): ()
-	for _: Player, ActiveProfile in table.clone(ActiveProfilesByPlayer) do
-		if ActiveProfile:IsActive() then
-			ActiveProfile:Save();
+		if Profiles then
+			Profiles:ReleaseAll();
 		end
-	end
-end
 
-function DataService.ReleaseAll(): ()
-	for TargetPlayer: Player, Channel in table.clone(ActiveChannelsByPlayer) do
-		ActiveChannelsByPlayer[TargetPlayer] = nil;
-		Channel:Destroy();
-	end
-
-	if Profiles then
-		Profiles:ReleaseAll();
-	end
-
-	table.clear(ActiveProfilesByPlayer);
-end
+		table.clear(ActiveProfilesByPlayer);
+	end,
+});
 
 
 

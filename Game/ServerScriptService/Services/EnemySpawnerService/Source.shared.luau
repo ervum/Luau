@@ -1,14 +1,27 @@
 --!strict
 
----> Zone enemy spawner & replenisher built on SpatialCaster and RegionSpawnerService with strict region containment, floor grounding, sky-drop animations, HSV skin variations, Dangerous 10x variants, and attacker-attributed defeat signals.
+---> Constructor.Service for zone enemy spawning & replenishment built on SpatialCaster, RegionSpawnerService, and Spawner scopes.
 
-local EnemySpawnerService = {
-	Name          = 'EnemySpawnerService',
-	Priority      = 15,
-	EnemySpawned  = nil :: any,
-	EnemyDefeated = nil :: any,
-	EnemyDamaged  = nil :: any,
-};
+local ReplicatedStorage = game:GetService('ReplicatedStorage');
+local Library = require(ReplicatedStorage.Library);
+
+local Constructor = Library.Module.Constructor;
+local Services = Library.Module.Services;
+local Settings = Library.Module.Settings;
+local UniverseIndex = Library.Module('UniverseIndex') or Library.Module('Universe');
+local RegionSpawnerService = Library.Module.RegionSpawnerService;
+local SpatialCaster = Library.Module.SpatialCaster;
+local Janitor = Library.Module.Janitor;
+local Pulse = Library.Module.Pulse;
+local Cacher = Library.Module.Cacher;
+local DebrisGobbler = Library.Module.DebrisGobbler;
+local Mathematics = Library.Module.Mathematics;
+local Typewriter = Library.Module.Typewriter;
+local Blunderer = Library.Module.Blunderer;
+local Ensurer = Library.Module.Ensurer;
+local Logger = Library.Module.Logger;
+
+local EnemySpawnerService: any;
 
 
 
@@ -39,27 +52,6 @@ type AssemblyChildOffset = {
 	BaseSize:       Vector3,
 };
 
-
-
-local ReplicatedStorage = game:GetService('ReplicatedStorage');
-local Library = require(ReplicatedStorage.Library);
-
-local Services = Library.Module.Services;
-local Settings = Library.Module.Settings;
-local UniverseIndex = Library.Module('UniverseIndex') or Library.Module('Universe');
-local RegionSpawnerService = Library.Module.RegionSpawnerService;
-local SpatialCaster = Library.Module.SpatialCaster;
-local Janitor = Library.Module.Janitor;
-local Signal = Library.Module.Signal;
-local Pulse = Library.Module.Pulse;
-local Cacher = Library.Module.Cacher;
-local DebrisGobbler = Library.Module.DebrisGobbler;
-local Mathematics = Library.Module.Mathematics;
-local Typewriter = Library.Module.Typewriter;
-local Blunderer = Library.Module.Blunderer;
-local Ensurer = Library.Module.Ensurer;
-local Logger = Library.Module.Logger;
-
 local PhysicsService = Services.PhysicsService;
 local Players = Services.Players;
 local ServerStorage = Services.ServerStorage;
@@ -74,7 +66,6 @@ local GroundSearchExtraDepth: number = 64.0;
 local MaximumProgressionStep: number = 14; ---> Keeps 8^step exact within IEEE-754 53-bit integer precision.
 local MaximumDangerousHighlights: number = 20; ---> Reserves headroom under Roblox's 31-Highlight engine limit.
 
-local ServiceJanitor: any = nil;
 local SpawnerEngine: any = nil;
 local ZoneStates: { ZoneRuntimeState } = { };
 local LastAttackerByEnemy: { [Instance]: Player } = { };
@@ -1020,96 +1011,86 @@ end
 
 
 
-function EnemySpawnerService.Initialize(): ()
-	ServiceJanitor = Janitor.New();
-	SpawnerEngine = RegionSpawnerService.New(nil);
-	EnemySpawnerService.EnemySpawned = Signal.New();
-	EnemySpawnerService.EnemyDefeated = Signal.New();
-	EnemySpawnerService.EnemyDamaged = Signal.New();
+EnemySpawnerService = Constructor.Service({
+	Name        = 'EnemySpawnerService',
+	Priority    = 15,
+	AutoSignals = { 'EnemySpawned', 'EnemyDefeated', 'EnemyDamaged' },
 
-	ServiceJanitor:Add(SpawnerEngine, 'Destroy');
-	ServiceJanitor:Add(EnemySpawnerService.EnemySpawned, 'Destroy');
-	ServiceJanitor:Add(EnemySpawnerService.EnemyDefeated, 'Destroy');
-	ServiceJanitor:Add(EnemySpawnerService.EnemyDamaged, 'Destroy');
+	Initialize = function(self: any): ()
+		SpawnerEngine = RegionSpawnerService.New(nil);
+		self._Janitor:Add(SpawnerEngine, 'Destroy');
 
-	EnsureEnemyCollisionGroup();
-	DiscoverZones();
-end
+		EnsureEnemyCollisionGroup();
+		DiscoverZones();
+	end,
 
-function EnemySpawnerService.Start(): ()
-	if IsRunning then return end
+	Start = function(self: any): ()
+		if IsRunning then return end
 
-	IsRunning = true;
+		IsRunning = true;
 
-	for _: number, ZoneState in ZoneStates do
-		task.spawn(function(): ()
-			for _: number = 1, ZoneState.Pool.TargetCount do
-				if not IsRunning then break end
+		for _: number, ZoneState in ZoneStates do
+			self._Scope:Spawn(function(): ()
+				for _: number = 1, ZoneState.Pool.TargetCount do
+					if not IsRunning then break end
 
-				SpawnEnemyInZone(ZoneState);
-				task.wait(EnemyConfig.InitialSpawnStaggerSeconds);
-			end
-		end);
-	end
+					SpawnEnemyInZone(ZoneState);
+					task.wait(EnemyConfig.InitialSpawnStaggerSeconds);
+				end
+			end);
+		end
 
-	Logger.Print(`Spawned enemies across {#ZoneStates} zone(s).`, 'EnemySpawnerService');
-end
+		Logger.Print(`Spawned enemies across {#ZoneStates} zone(s).`, 'EnemySpawnerService');
+	end,
 
-function EnemySpawnerService.DamageEnemy(Enemy: Instance, Amount: number, Attacker: Player?): (boolean, number)
-	Ensurer.Rules({
-		{ Enemy, 'Instance' },
-		{ Amount, 'number' },
-		{ Attacker, 'Player?', 'IsA' },
-	});
+	Shutdown = function(_self: any): ()
+		IsRunning = false;
+		table.clear(LastAttackerByEnemy);
+		table.clear(ZoneStates);
+		ActiveDangerousHighlights = 0;
+		SpawnerEngine = nil;
+	end,
 
-	if (Amount <= 0.0) or not Enemy.Parent then
-		return false, 0.0;
-	end
+	DamageEnemy = function(Enemy: Instance, Amount: number, Attacker: Player?): (boolean, number)
+		Ensurer.Rules({
+			{ Enemy, 'Instance' },
+			{ Amount, 'number' },
+			{ Attacker, 'Player?', 'IsA' },
+		});
 
-	local CurrentHealth: number = tonumber(Enemy:GetAttribute('Health')) or 0.0;
+		if (Amount <= 0.0) or not Enemy.Parent then
+			return false, 0.0;
+		end
 
-	if (CurrentHealth <= 0.0) then
-		return false, 0.0;
-	end
+		local CurrentHealth: number = tonumber(Enemy:GetAttribute('Health')) or 0.0;
 
-	if Attacker then
-		LastAttackerByEnemy[Enemy] = Attacker;
-	end
+		if (CurrentHealth <= 0.0) then
+			return false, 0.0;
+		end
 
-	local RemainingHealth: number = math.max(0.0, (CurrentHealth - Amount));
-	Enemy:SetAttribute('Health', RemainingHealth);
+		if Attacker then
+			LastAttackerByEnemy[Enemy] = Attacker;
+		end
 
-	local Humanoid = Enemy:FindFirstChildOfClass('Humanoid');
+		local RemainingHealth: number = math.max(0.0, (CurrentHealth - Amount));
+		Enemy:SetAttribute('Health', RemainingHealth);
 
-	if Humanoid then
-		Humanoid.Health = RemainingHealth;
-	end
+		local Humanoid = Enemy:FindFirstChildOfClass('Humanoid');
 
-	EnemySpawnerService.EnemyDamaged:Fire(Enemy, Amount, RemainingHealth, Attacker);
+		if Humanoid then
+			Humanoid.Health = RemainingHealth;
+		end
 
-	return (RemainingHealth <= 0.0), RemainingHealth;
-end
+		EnemySpawnerService.EnemyDamaged:Fire(Enemy, Amount, RemainingHealth, Attacker);
 
-function EnemySpawnerService.KillEnemy(Enemy: Instance, Attacker: Player?): ()
-	local CurrentHealth: number = tonumber(Enemy:GetAttribute('Health')) or 1.0;
-	EnemySpawnerService.DamageEnemy(Enemy, math.max(CurrentHealth, 1.0), Attacker);
-end
+		return (RemainingHealth <= 0.0), RemainingHealth;
+	end,
 
-function EnemySpawnerService.Shutdown(): ()
-	if not IsRunning then return end
-
-	IsRunning = false;
-	table.clear(LastAttackerByEnemy);
-	table.clear(ZoneStates);
-	ActiveDangerousHighlights = 0;
-
-	if ServiceJanitor then
-		ServiceJanitor:Destroy();
-		ServiceJanitor = nil;
-	end
-
-	SpawnerEngine = nil;
-end
+	KillEnemy = function(Enemy: Instance, Attacker: Player?): ()
+		local CurrentHealth: number = tonumber(Enemy:GetAttribute('Health')) or 1.0;
+		EnemySpawnerService.DamageEnemy(Enemy, math.max(CurrentHealth, 1.0), Attacker);
+	end,
+});
 
 
 

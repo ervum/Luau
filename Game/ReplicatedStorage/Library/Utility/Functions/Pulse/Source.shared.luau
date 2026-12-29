@@ -32,6 +32,10 @@ export type PulseOptions = {
 export type PulseHandle = {
 	Stop:       ((self: PulseHandle) -> ()),
 	Await:      ((self: PulseHandle) -> (number, boolean, boolean, { any }?, { any }?)),
+	ToPromise:  ((self: PulseHandle) -> (any)),
+	Then:       ((self: PulseHandle, OnResolve: (( ... any) -> ( ... any))?, OnReject: (( ... any) -> ( ... any))?) -> (any)),
+	Catch:      ((self: PulseHandle, OnReject: (( ... any) -> ( ... any))) -> (any)),
+	Finally:    ((self: PulseHandle, OnFinally: ((any) -> ( ... any))) -> (any)),
 	IsRunning:  ((self: PulseHandle) -> (boolean)),
 	GetElapsed: ((self: PulseHandle) -> (number)),
 };
@@ -42,6 +46,7 @@ local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
 local Services = Library.Module.Services;
+local Promiser = Library.Module.Promiser;
 local Blunderer = Library.Module.Blunderer;
 local Ensurer = Library.Module.Ensurer;
 
@@ -320,6 +325,36 @@ end
 
 function PulseHandleClass:Await(): (number, boolean, boolean, { any }?, { any }?)
 	return self._AwaitInternal();
+end
+
+function PulseHandleClass:ToPromise(): (any)
+	if self._CachedPromise then
+		return self._CachedPromise;
+	end
+
+	local BackingPromise = Promiser.New(function(Resolve: (( ... any) -> ()), _Reject: any, OnCancel: ((() -> ()) -> (boolean))): ()
+		OnCancel(function(): ()
+			self:Stop();
+		end);
+
+		Resolve(self:Await());
+	end);
+
+	self._CachedPromise = BackingPromise;
+
+	return BackingPromise;
+end
+
+function PulseHandleClass:Then(OnResolve: (( ... any) -> ( ... any))?, OnReject: (( ... any) -> ( ... any))?): (any)
+	return self:ToPromise():Then(OnResolve, OnReject);
+end
+
+function PulseHandleClass:Catch(OnReject: (( ... any) -> ( ... any))): (any)
+	return self:ToPromise():Catch(OnReject);
+end
+
+function PulseHandleClass:Finally(OnFinally: ((any) -> ( ... any))): (any)
+	return self:ToPromise():Finally(OnFinally);
 end
 
 function Pulse.Start(Options: PulseOptions): (PulseHandle)

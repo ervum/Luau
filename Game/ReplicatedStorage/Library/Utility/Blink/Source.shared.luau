@@ -48,12 +48,14 @@ export type EndpointObject = {
 };
 
 export type FunctionEndpointObject = {
-	Name:           string,
-	InvokeServer:   ((self: FunctionEndpointObject, ... any) -> ( ... any)),
-	InvokeClient:   ((self: FunctionEndpointObject, TargetPlayer: Player, ... any) -> ( ... any)),
-	OnServerInvoke: ((self: FunctionEndpointObject, Callback: ((Player, ... any) -> ( ... any))) -> ()),
-	OnClientInvoke: ((self: FunctionEndpointObject, Callback: (( ... any) -> ( ... any))) -> ()),
-	Destroy:        ((self: FunctionEndpointObject) -> ()),
+	Name:              string,
+	InvokeServer:      ((self: FunctionEndpointObject, ... any) -> ( ... any)),
+	InvokeServerAsync: ((self: FunctionEndpointObject, ... any) -> (any)),
+	InvokeClient:      ((self: FunctionEndpointObject, TargetPlayer: Player, ... any) -> ( ... any)),
+	InvokeClientAsync: ((self: FunctionEndpointObject, TargetPlayer: Player, ... any) -> (any)),
+	OnServerInvoke:    ((self: FunctionEndpointObject, Callback: ((Player, ... any) -> ( ... any))) -> ()),
+	OnClientInvoke:    ((self: FunctionEndpointObject, Callback: (( ... any) -> ( ... any))) -> ()),
+	Destroy:           ((self: FunctionEndpointObject) -> ()),
 };
 
 
@@ -532,6 +534,16 @@ function FunctionEndpointClass:InvokeServer( ...: any): ( ... any)
 	return self._Remote:InvokeServer( ... );
 end
 
+function FunctionEndpointClass:InvokeServerAsync( ...: any): (any)
+	Ensurer.Assert(RunService:IsClient(), `FunctionEndpoint '{self.Name}':InvokeServerAsync() may only be called on the client.`);
+
+	local Packed = table.pack( ... );
+
+	return Promiser.Try(function(): ( ... any)
+		return self._Remote:InvokeServer(table.unpack(Packed, 1, Packed.n));
+	end);
+end
+
 function FunctionEndpointClass:InvokeClient(TargetPlayer: Player, ...: any): ( ... any)
 	Ensurer.Assert(RunService:IsServer(), `FunctionEndpoint '{self.Name}':InvokeClient() may only be called on the server.`);
 	Ensurer.Rules({
@@ -547,6 +559,25 @@ function FunctionEndpointClass:InvokeClient(TargetPlayer: Player, ...: any): ( .
 		Packed.n,
 		self._ClientTimeoutSeconds
 	);
+end
+
+function FunctionEndpointClass:InvokeClientAsync(TargetPlayer: Player, ...: any): (any)
+	Ensurer.Assert(RunService:IsServer(), `FunctionEndpoint '{self.Name}':InvokeClientAsync() may only be called on the server.`);
+	Ensurer.Rules({
+		{ TargetPlayer, 'Player', 'IsA' },
+	});
+
+	local Packed = table.pack( ... );
+
+	return Promiser.Try(function(): ( ... any)
+		return InvokeClientWithTimeout(
+			self._Remote,
+			TargetPlayer,
+			Packed,
+			Packed.n,
+			self._ClientTimeoutSeconds
+		);
+	end);
 end
 
 function FunctionEndpointClass:OnServerInvoke(Callback: ((Player, ... any) -> ( ... any))): ()

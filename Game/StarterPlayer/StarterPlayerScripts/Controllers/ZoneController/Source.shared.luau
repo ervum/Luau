@@ -1,13 +1,6 @@
 --!strict
 
----> Wires Library.Module.ProximityController to InterfaceController, UniverseIndex zone metadata, SoundManager music crossfading, and per-player 3D Zone Gate unlocking.
-
-local ZoneController = {
-	Name     = 'ZoneController',
-	Priority = 50,
-};
-
-
+---> Constructor.Controller wiring ProximityController to InterfaceController, UniverseIndex zone metadata, SoundManager music crossfading, and per-player 3D Zone Gate unlocking.
 
 type TrackedGateEntry = {
 	GateIndex:           number,
@@ -29,6 +22,7 @@ local ControllersFolder = LocalPlayer:WaitForChild('PlayerScripts'):WaitForChild
 local ClientDataController = require(ControllersFolder:WaitForChild('ClientDataController'));
 local InterfaceController = require(ControllersFolder:WaitForChild('InterfaceController'));
 
+local Constructor = Library.Module.Constructor;
 local Services = Library.Module.Services;
 local ProximityController = Library.Module.ProximityController;
 local SoundManager = Library.Module.SoundManager;
@@ -45,11 +39,12 @@ local Workspace = Services.Workspace;
 
 local UniverseIndex: { [string]: any }? = Library.Module('UniverseIndex') or Library.Module('Universe');
 
+local GateClickCooldownSeconds: number = 0.5;
+
 local LastRealmIndex: number? = nil;
 local LastWorldIndex: number? = nil;
 local HighestUnlockedZone: number = 0;
 
-local ControllerJanitor: any = nil;
 local ActiveProximityController: any = nil;
 local UnlockZoneEndpoint: any = nil;
 local GateClickDebounce: any = nil;
@@ -269,7 +264,9 @@ local function BindGateSurfaceGui(GateGui: Instance): ((() -> ())?)
 
 	if BuyButton and BuyButton:IsA('GuiButton') then
 		GateJanitor:Add(BuyButton.Activated:Connect(function(): ()
-			if not GateClickDebounce or not GateClickDebounce:Try(TargetZoneIndex) then return end
+			if not GateClickDebounce or GateClickDebounce:Check(tostring(TargetZoneIndex), GateClickCooldownSeconds) then
+				return;
+			end
 
 			if UnlockZoneEndpoint then
 				UnlockZoneEndpoint:FireServer(TargetZoneIndex);
@@ -283,8 +280,8 @@ local function BindGateSurfaceGui(GateGui: Instance): ((() -> ())?)
 	end;
 end
 
-local function BindZoneGates(): ()
-	task.spawn(function(): ()
+local function BindZoneGates(Controller: any): ()
+	Controller._Scope:Spawn(function(): ()
 		local Success: boolean, Endpoint: any = Blunderer.Try(function(): (any)
 			return Blink.Define({
 				Name   = 'UnlockZone',
@@ -295,7 +292,7 @@ local function BindZoneGates(): ()
 		if Success and Endpoint then
 			UnlockZoneEndpoint = Endpoint;
 
-			local Connection = Endpoint:OnClientEvent(function(UnlockedZoneIndex: number, DidUnlock: boolean?): ()
+			Controller._Janitor:Add(Endpoint:OnClientEvent(function(UnlockedZoneIndex: number, DidUnlock: boolean?): ()
 				if (DidUnlock == false) or (typeof(UnlockedZoneIndex) ~= 'number') then return end
 
 				if (UnlockedZoneIndex > HighestUnlockedZone) then
@@ -308,43 +305,36 @@ local function BindZoneGates(): ()
 						SoundManager.PlayOneShot(UnlockSound, { Bus = 'Effects' });
 					end
 				end
-			end);
-
-			ControllerJanitor:Add(Connection, 'Disconnect');
+			end), 'Disconnect');
 		end
 	end);
 
-	local DisconnectZoneData = ClientDataController.OnChanged('Statistics.Zone', function(NewZoneValue: any): ()
+	Controller._Janitor:Add(ClientDataController.OnChanged('Statistics.Zone', function(NewZoneValue: any): ()
 		local ResolvedZone: number = tonumber(NewZoneValue) or 0;
 
 		if (ResolvedZone ~= HighestUnlockedZone) then
 			HighestUnlockedZone = ResolvedZone;
 			RefreshAllGates(false);
 		end
-	end);
-
-	ControllerJanitor:Add(DisconnectZoneData, true);
+	end), true);
 
 	local PlayerGui = LocalPlayer:WaitForChild('PlayerGui');
-	local StopGateObserver = Observer.ObserveTag('UIModifiable', BindGateSurfaceGui, { PlayerGui });
+	Controller._Janitor:Add(Observer.ObserveTag('UIModifiable', BindGateSurfaceGui, { PlayerGui }), true);
 
-	ControllerJanitor:Add(StopGateObserver, true);
-
-	---> Also bind any untagged Gate SurfaceGuis placed directly under PlayerGui['3D GUIs'].Gates.
 	local function WatchGatesFolder(GatesFolder: Instance): ()
 		for _: number, Child in GatesFolder:GetChildren() do
 			local Cleanup = BindGateSurfaceGui(Child);
 
 			if Cleanup then
-				ControllerJanitor:Add(Cleanup, true);
+				Controller._Janitor:Add(Cleanup, true);
 			end
 		end
 
-		ControllerJanitor:Add(GatesFolder.ChildAdded:Connect(function(AddedChild: Instance): ()
+		Controller._Janitor:Add(GatesFolder.ChildAdded:Connect(function(AddedChild: Instance): ()
 			local Cleanup = BindGateSurfaceGui(AddedChild);
 
 			if Cleanup then
-				ControllerJanitor:Add(Cleanup, true);
+				Controller._Janitor:Add(Cleanup, true);
 			end
 		end), 'Disconnect');
 	end
@@ -359,49 +349,63 @@ end
 
 
 
-function ZoneController.Initialize(): ()
-	ControllerJanitor = Janitor.New();
-	GateClickDebounce = Debouncer.New(0.5);
-end
+local ZoneController = Constructor.Controller({
+	Name     = 'ZoneController',
+	Priority = 50,
 
-function ZoneController.Start(): ()
-	BindZoneGates();
+	Initialize = function(_self: any): ()
+		GateClickDebounce = Debouncer.New();
+	end,
 
-	local ActiveWindowManager = InterfaceController.GetWindowManager();
+	Start = function(self: any): ()
+		BindZoneGates(self);
 
-	if not ActiveWindowManager then
-		Logger.Warn('WindowManager unavailable; skipping ProximityController startup.', 'ZoneController');
+		local ActiveWindowManager = InterfaceController.GetWindowManager();
 
-		return;
-	end
+		if not ActiveWindowManager then
+			Logger.Warn('WindowManager unavailable; skipping ProximityController startup.', 'ZoneController');
 
-	local SongsMap = BuildSongMap();
+			return;
+		end
 
-	ActiveProximityController = ProximityController.New({
-		WindowManager        = ActiveWindowManager,
-		PollInterval         = 0.03,
-		ZonePollInterval     = 0.2,
-		InteractionTag       = 'Interaction Region',
-		ZoneTag              = 'Region',
-		AutoOpenThreshold    = 0.75,
-		Songs                = SongsMap,
-		CrossfadeDuration    = 2.5,
-		SongResolver         = function(ZonePart: Instance): ((string | Sound)?)
-			return ResolveZoneSong(ZonePart, SongsMap);
-		end,
-		LocationResolver     = ResolveLocationBanner,
-		OnMissingWindowFound = function(_WindowName: string, _RegionInstance: Instance): ()
-			ActiveWindowManager:Notify(
-				'Coming Soon...',
-				'Come back again later in order to uncover the secrets behind this feature!',
-				4.0
-			);
-		end,
-	});
+		local SongsMap = BuildSongMap();
 
-	ActiveProximityController:Start();
-	ControllerJanitor:Add(ActiveProximityController, 'Destroy');
-end
+		ActiveProximityController = ProximityController.New({
+			WindowManager        = ActiveWindowManager,
+			PollInterval         = 0.03,
+			ZonePollInterval     = 0.2,
+			InteractionTag       = 'Interaction Region',
+			ZoneTag              = 'Region',
+			AutoOpenThreshold    = 0.75,
+			Songs                = SongsMap,
+			CrossfadeDuration    = 2.5,
+			SongResolver         = function(ZonePart: Instance): ((string | Sound)?)
+				return ResolveZoneSong(ZonePart, SongsMap);
+			end,
+			LocationResolver     = ResolveLocationBanner,
+			OnMissingWindowFound = function(_WindowName: string, _RegionInstance: Instance): ()
+				ActiveWindowManager:Notify(
+					'Coming Soon...',
+					'Come back again later in order to uncover the secrets behind this feature!',
+					4.0
+				);
+			end,
+		}):Start();
+
+		self._Janitor:Add(ActiveProximityController, 'Destroy');
+	end,
+
+	Shutdown = function(_self: any): ()
+		ActiveProximityController = nil;
+		UnlockZoneEndpoint = nil;
+		table.clear(TrackedGates);
+
+		if GateClickDebounce then
+			GateClickDebounce:Clear();
+			GateClickDebounce = nil;
+		end
+	end,
+});
 
 
 

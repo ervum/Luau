@@ -10,6 +10,8 @@ local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
 local Services = Library.Module.Services;
+local Promiser = Library.Module.Promiser;
+local Spawner = Library.Module.Spawner;
 local Blunderer = Library.Module.Blunderer;
 local Ensurer = Library.Module.Ensurer;
 local Pulse = Library.Module.Pulse;
@@ -106,6 +108,18 @@ function Typewriter.LoadTranslator(TargetPlayer: Player?): (Translator?)
 	return ActiveTranslator;
 end
 
+function Typewriter.LoadTranslatorAsync(TargetPlayer: Player?): (any)
+	return Spawner.Run(function(): (Translator)
+		local Loaded = Typewriter.LoadTranslator(TargetPlayer);
+
+		if not Loaded then
+			error('[Typewriter] Unable to load LocalizationService translator.');
+		end
+
+		return Loaded;
+	end);
+end
+
 function Typewriter.StopTypewrite(Label: TextLabel): ()
 	local ExistingHandle = ActiveTypewriterHandles[Label];
 
@@ -197,6 +211,27 @@ function Typewriter.Typewrite(Label: TextLabel, NewText: string, CharacterDelay:
 	if Label.Parent and (GraphemeIndex >= TotalGraphemes) then
 		Label.MaxVisibleGraphemes = -1;
 	end
+end
+
+function Typewriter.TypewriteAsync(Label: TextLabel, NewText: string, CharacterDelay: number?): (any)
+	return Promiser.New(function(Resolve: (() -> ()), Reject: ((any) -> ()), OnCancel: ((() -> ()) -> (boolean))): ()
+		local Cancelled: boolean = false;
+
+		OnCancel(function(): ()
+			Cancelled = true;
+			Typewriter.StopTypewrite(Label);
+		end);
+
+		local Success: boolean, ErrorMessage: any = pcall(Typewriter.Typewrite, Label, NewText, CharacterDelay);
+
+		if Cancelled then return end
+
+		if Success then
+			Resolve();
+		else
+			Reject(ErrorMessage);
+		end
+	end);
 end
 
 

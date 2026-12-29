@@ -1,17 +1,11 @@
 --!strict
 
----> Smooth momentum sprint controller ramping WalkSpeed and Camera FieldOfView via Observer.ObserveCharacter, Pulse, and TweenManager.
-
-local SprintController = {
-	Name     = 'SprintController',
-	Priority = 30,
-};
-
-
+---> Constructor.Controller for smooth momentum sprinting ramping WalkSpeed and Camera FieldOfView via Observer.ObserveCharacter, Pulse, and TweenManager.
 
 local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
+local Constructor = Library.Module.Constructor;
 local Services = Library.Module.Services;
 local Observer = Library.Module.Observer;
 local Pulse = Library.Module.Pulse;
@@ -29,8 +23,6 @@ local MinimumBoost: number = 1.0;
 local MaximumBoost: number = 20.0;
 local RampUpdateInterval: number = 0.1;
 local FieldOfViewTweenDuration: number = 0.5;
-
-local ControllerJanitor: any = nil;
 
 
 
@@ -131,21 +123,20 @@ end
 
 
 
-function SprintController.Initialize(): ()
-	ControllerJanitor = Janitor.New();
-end
+local SprintController = Constructor.Controller({
+	Name     = 'SprintController',
+	Priority = 30,
 
-function SprintController.Start(): ()
-	local StopCharacterObserver = Observer.ObserveCharacter(function(TargetPlayer: Player, Character: Model): ((() -> ())?)
-		if (TargetPlayer ~= LocalPlayer) then
-			return nil;
-		end
+	Start = function(self: any): ()
+		self._Janitor:Add(Observer.ObserveCharacter(function(TargetPlayer: Player, Character: Model): ((() -> ())?)
+			if (TargetPlayer ~= LocalPlayer) then
+				return nil;
+			end
 
-		return BindCharacterSprint(Character);
-	end);
-
-	ControllerJanitor:Add(StopCharacterObserver, true);
-end
+			return BindCharacterSprint(Character);
+		end), true);
+	end,
+});
 
 
 

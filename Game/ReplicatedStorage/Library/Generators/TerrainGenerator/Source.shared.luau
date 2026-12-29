@@ -38,12 +38,13 @@ export type TerrainSample = {
 };
 
 export type TerrainGeneratorObject = {
-	Seed:         number,
-	SampleHeight: ((self: TerrainGeneratorObject, GridX: number, GridZ: number) -> (number)),
-	SampleBiome:  ((self: TerrainGeneratorObject, NormalizedHeight: number) -> (Enum.Material, Color3)),
-	Generate:     ((self: TerrainGeneratorObject, SeedOverride: number?) -> (Model)),
-	Clear:        ((self: TerrainGeneratorObject) -> ()),
-	Destroy:      ((self: TerrainGeneratorObject) -> ()),
+	Seed:          number,
+	SampleHeight:  ((self: TerrainGeneratorObject, GridX: number, GridZ: number) -> (number)),
+	SampleBiome:   ((self: TerrainGeneratorObject, NormalizedHeight: number) -> (Enum.Material, Color3)),
+	Generate:      ((self: TerrainGeneratorObject, SeedOverride: number?) -> (Model)),
+	GenerateAsync: ((self: TerrainGeneratorObject, SeedOverride: number?) -> (any)),
+	Clear:         ((self: TerrainGeneratorObject) -> (TerrainGeneratorObject)),
+	Destroy:       ((self: TerrainGeneratorObject) -> ()),
 };
 
 
@@ -53,8 +54,8 @@ local Library = require(ReplicatedStorage.Library);
 
 local Services = Library.Module.Services;
 local Janitor = Library.Module.Janitor;
+local Promiser = Library.Module.Promiser;
 local Mathematics = Library.Module.Mathematics;
-local Cacher = Library.Module.Cacher;
 local Cacher = Library.Module.Cacher;
 local Ensurer = Library.Module.Ensurer;
 
@@ -157,7 +158,7 @@ function TerrainGenerator:SampleBiome(NormalizedHeight: number): (Enum.Material,
 	return FallbackBiome.Material, FallbackBiome.Color;
 end
 
-function TerrainGenerator:Clear(): ()
+function TerrainGenerator:Clear(): (TerrainGeneratorObject)
 	self._GenerationToken += 1;
 
 	if (#self._PooledColumns > 0) then
@@ -172,6 +173,31 @@ function TerrainGenerator:Clear(): ()
 
 	self._Janitor:Cleanup();
 	self._Model = nil;
+
+	return (self :: any) :: TerrainGeneratorObject;
+end
+
+function TerrainGenerator:GenerateAsync(SeedOverride: number?): (any)
+	return Promiser.New(function(Resolve: ((Model) -> ()), Reject: ((any) -> ()), OnCancel: ((() -> ()) -> (boolean))): ()
+		local Cancelled: boolean = false;
+
+		OnCancel(function(): ()
+			Cancelled = true;
+			self:Clear();
+		end);
+
+		local Success: boolean, Result: any = pcall(function(): (Model)
+			return self:Generate(SeedOverride);
+		end);
+
+		if Cancelled then return end
+
+		if Success then
+			Resolve(Result);
+		else
+			Reject(Result);
+		end
+	end);
 end
 
 function TerrainGenerator:Generate(SeedOverride: number?): (Model)

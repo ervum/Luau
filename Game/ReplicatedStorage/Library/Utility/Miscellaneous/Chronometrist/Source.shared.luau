@@ -2,7 +2,7 @@
 
 ---> Synchronized UTC clock built on Workspace:GetServerTimeNow() with optional server-side HTTP Date header calibration, half-RTT latency compensation, and daily/countdown helpers.
 
-local ClockSync = { };
+local Chronometrist = { };
 
 
 
@@ -22,6 +22,7 @@ local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
 local Services = Library.Module.Services;
+local Spawner = Library.Module.Spawner;
 local Blunderer = Library.Module.Blunderer;
 local Ensurer = Library.Module.Ensurer;
 local Logger = Library.Module.Logger;
@@ -49,7 +50,7 @@ local MonthStringMap: { [string]: number } = {
 };
 
 local CalibrationOffsetSeconds: number = 0.0;
-local LastSyncedClock: number = 0.0;
+local LastSynchronizedClock: number = 0.0;
 local IsCalibrated: boolean = false;
 
 
@@ -78,7 +79,7 @@ end
 
 
 
-function ClockSync.ParseHTTPDate(DateHeader: string): (number?)
+function Chronometrist.ParseHTTPDate(DateHeader: string): (number?)
 	Ensurer.Rules({
 		{ DateHeader, 'string' },
 	});
@@ -113,13 +114,13 @@ function ClockSync.ParseHTTPDate(DateHeader: string): (number?)
 	return (ParsedDateTime :: DateTime).UnixTimestamp;
 end
 
-function ClockSync.SyncWithHTTP(TargetUrl: string?): (boolean, number)
+function Chronometrist.SynchronizeWithHTTP(TargetUrl: string?): (boolean, number)
 	Ensurer.Rules({
 		{ TargetUrl, 'string?' },
 	});
 
 	if not RunService:IsServer() then
-		Logger.Warn('SyncWithHTTP can only be called on the server; using Workspace:GetServerTimeNow().', 'ClockSync');
+		Logger.Warn('SynchronizeWithHTTP can only be called on the server; using Workspace:GetServerTimeNow().', 'Chronometrist');
 
 		return false, CalibrationOffsetSeconds;
 	end
@@ -146,7 +147,7 @@ function ClockSync.SyncWithHTTP(TargetUrl: string?): (boolean, number)
 		return false, CalibrationOffsetSeconds;
 	end
 
-	local RemoteUnixSeconds: number? = ClockSync.ParseHTTPDate(DateHeader);
+	local RemoteUnixSeconds: number? = Chronometrist.ParseHTTPDate(DateHeader);
 
 	if not RemoteUnixSeconds then
 		return false, CalibrationOffsetSeconds;
@@ -157,71 +158,87 @@ function ClockSync.SyncWithHTTP(TargetUrl: string?): (boolean, number)
 	local EstimatedRemoteNow: number = (RemoteUnixSeconds + HalfRoundTripSeconds);
 
 	CalibrationOffsetSeconds = (EstimatedRemoteNow - Workspace:GetServerTimeNow());
-	LastSyncedClock = ResponseReceivedClock;
+	LastSynchronizedClock = ResponseReceivedClock;
 	IsCalibrated = true;
 
 	return true, CalibrationOffsetSeconds;
 end
 
-function ClockSync.ResetCalibration(): ()
+function Chronometrist.SynchronizeAsync(TargetUrl: string?): (any)
+	Ensurer.Rules({
+		{ TargetUrl, 'string?' },
+	});
+
+	return Spawner.Run(function(): (number)
+		local Synced: boolean, OffsetSeconds: number = Chronometrist.SynchronizeWithHTTP(TargetUrl);
+
+		if not Synced then
+			error('[Chronometrist] HTTP UTC calibration failed; falling back to Workspace:GetServerTimeNow().');
+		end
+
+		return OffsetSeconds;
+	end);
+end
+
+function Chronometrist.ResetCalibration(): ()
 	CalibrationOffsetSeconds = 0.0;
-	LastSyncedClock = 0.0;
+	LastSynchronizedClock = 0.0;
 	IsCalibrated = false;
 end
 
-function ClockSync.IsCalibrated(): (boolean)
+function Chronometrist.IsCalibrated(): (boolean)
 	return IsCalibrated;
 end
 
-function ClockSync.GetOffset(): (number)
+function Chronometrist.GetOffset(): (number)
 	return CalibrationOffsetSeconds;
 end
 
-function ClockSync.GetLastSyncAge(): (number?)
+function Chronometrist.GetLastSynchronizationAge(): (number?)
 	if not IsCalibrated then
 		return nil;
 	end
 
-	return math.max(0.0, (os.clock() - LastSyncedClock));
+	return math.max(0.0, (os.clock() - LastSynchronizedClock));
 end
 
-function ClockSync.Now(): (number)
+function Chronometrist.Now(): (number)
 	return (Workspace:GetServerTimeNow() + CalibrationOffsetSeconds);
 end
 
-function ClockSync.UnixSeconds(): (number)
-	return math.floor(ClockSync.Now());
+function Chronometrist.UnixSeconds(): (number)
+	return math.floor(Chronometrist.Now());
 end
 
-function ClockSync.GetUTCDate(TimestampSeconds: number?): (UTCDateTable)
-	local ResolvedSeconds: number = TimestampSeconds or ClockSync.Now();
+function Chronometrist.GetUTCDate(TimestampSeconds: number?): (UTCDateTable)
+	local ResolvedSeconds: number = TimestampSeconds or Chronometrist.Now();
 	local ResolvedDateTime: DateTime = DateTime.fromUnixTimestampMillis(math.round(ResolvedSeconds * 1000.0));
 
 	return ResolvedDateTime:ToUniversalTime() :: any;
 end
 
-function ClockSync.GetDayKey(TimestampSeconds: number?): (string)
-	local DateTable: UTCDateTable = ClockSync.GetUTCDate(TimestampSeconds);
+function Chronometrist.GetDayKey(TimestampSeconds: number?): (string)
+	local DateTable: UTCDateTable = Chronometrist.GetUTCDate(TimestampSeconds);
 
 	return string.format('%04d-%02d-%02d', DateTable.Year, DateTable.Month, DateTable.Day);
 end
 
-function ClockSync.SecondsUntilNextUTCDay(TimestampSeconds: number?): (number)
-	local CurrentSeconds: number = TimestampSeconds or ClockSync.Now();
+function Chronometrist.SecondsUntilNextUTCDay(TimestampSeconds: number?): (number)
+	local CurrentSeconds: number = TimestampSeconds or Chronometrist.Now();
 	local ElapsedToday: number = (CurrentSeconds % SecondsPerDay);
 
 	return (SecondsPerDay - ElapsedToday);
 end
 
-function ClockSync.SecondsUntil(TargetUnixSeconds: number): (number)
+function Chronometrist.SecondsUntil(TargetUnixSeconds: number): (number)
 	Ensurer.Rules({
 		{ TargetUnixSeconds, 'number' },
 	});
 
-	return math.max(0.0, (TargetUnixSeconds - ClockSync.Now()));
+	return math.max(0.0, (TargetUnixSeconds - Chronometrist.Now()));
 end
 
-function ClockSync.FormatCountdown(RemainingSeconds: number): (string)
+function Chronometrist.FormatCountdown(RemainingSeconds: number): (string)
 	Ensurer.Rules({
 		{ RemainingSeconds, 'number' },
 	});
@@ -243,4 +260,4 @@ end
 
 
 
-return ClockSync;
+return Chronometrist;

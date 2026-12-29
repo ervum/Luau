@@ -1,6 +1,6 @@
 --!strict
 
----> Cancellable asynchronous Promise implementation with consumer-safe cancellation, Race/All cleanup, AllSettled, and Logger diagnostics.
+---> Cancellable asynchronous Promise implementation with Knit-style chaining (:Then, :Tap, :Catch, :Finally, :Timeout, :Expect), consumer-safe cancellation, Race/All/Any/AllSettled/FromEvent/Retry combinators, and Logger diagnostics.
 
 local Promiser = { };
 Promiser.__index = Promiser;
@@ -15,12 +15,17 @@ export type SettledResult = {
 };
 
 export type PromiserObject = {
-	AndThen:   ((self: PromiserObject, OnResolve: (( ... any) -> ( ... any))?, OnReject: (( ... any) -> ( ... any))?) -> (PromiserObject)),
-	Catch:     ((self: PromiserObject, OnReject: (( ... any) -> ( ... any))) -> (PromiserObject)),
-	Finally:   ((self: PromiserObject, OnFinally: ((PromiseStatus) -> ( ... any))) -> (PromiserObject)),
-	Await:     ((self: PromiserObject) -> (boolean, ... any)),
-	Cancel:    ((self: PromiserObject) -> ()),
-	GetStatus: ((self: PromiserObject) -> (PromiseStatus)),
+	AndThen:     ((self: PromiserObject, OnResolve: (( ... any) -> ( ... any))?, OnReject: (( ... any) -> ( ... any))?) -> (PromiserObject)),
+	Then:        ((self: PromiserObject, OnResolve: (( ... any) -> ( ... any))?, OnReject: (( ... any) -> ( ... any))?) -> (PromiserObject)),
+	Tap:         ((self: PromiserObject, OnResolve: (( ... any) -> ())) -> (PromiserObject)),
+	Catch:       ((self: PromiserObject, OnReject: (( ... any) -> ( ... any))) -> (PromiserObject)),
+	Finally:     ((self: PromiserObject, OnFinally: ((PromiseStatus) -> ( ... any))) -> (PromiserObject)),
+	Timeout:     ((self: PromiserObject, Seconds: number, RejectionValue: any?) -> (PromiserObject)),
+	Await:       ((self: PromiserObject) -> (boolean, ... any)),
+	AwaitStatus: ((self: PromiserObject) -> (PromiseStatus, ... any)),
+	Expect:      ((self: PromiserObject) -> ( ... any)),
+	Cancel:      ((self: PromiserObject) -> ()),
+	GetStatus:   ((self: PromiserObject) -> (PromiseStatus)),
 };
 
 
@@ -152,7 +157,7 @@ function Promiser.New(
 			Resolve,
 			Reject,
 			OnCancel
-			));
+		));
 
 		if not Results[1] then
 			Reject(table.unpack(Results, 2, Results.n));
@@ -160,6 +165,43 @@ function Promiser.New(
 	end);
 
 	return (InstanceObject :: any) :: PromiserObject;
+end
+
+function Promiser.Defer(
+	Executor: ((Resolve: (( ... any) -> ()), Reject: (( ... any) -> ()), OnCancel: ((Hook: (() -> ())) -> (boolean))) -> ())
+): (PromiserObject)
+	Ensurer.Rules({
+		{ Executor, 'function' },
+	});
+
+	return Promiser.New(function(Resolve: (( ... any) -> ()), Reject: (( ... any) -> ()), OnCancel: ((() -> ()) -> (boolean))): ()
+		local Cancelled: boolean = false;
+		local DeferredThread: thread = task.defer(function(): ()
+			if Cancelled then return end
+
+			local Results = table.pack(xpcall(
+				Executor,
+				function(ErrorMessage: any): (string)
+					return `{tostring(ErrorMessage)}\n{debug.traceback(nil, 2)}`;
+				end,
+				Resolve,
+				Reject,
+				OnCancel
+			));
+
+			if not Results[1] then
+				Reject(table.unpack(Results, 2, Results.n));
+			end
+		end);
+
+		OnCancel(function(): ()
+			Cancelled = true;
+
+			if (coroutine.running() ~= DeferredThread) and (coroutine.status(DeferredThread) ~= 'dead') then
+				pcall(task.cancel, DeferredThread);
+			end
+		end);
+	end);
 end
 
 function Promiser.Resolve( ...: any): (PromiserObject)
@@ -221,6 +263,144 @@ function Promiser.Delay(Seconds: number): (PromiserObject)
 	end);
 end
 
+function Promiser.FromEvent(
+	EventSignal:    any,
+	Predicate:      (( ... any) -> (boolean))?,
+	TimeoutSeconds: number?
+): (PromiserObject)
+	Ensurer.Assert(
+		(typeof(EventSignal) == 'RBXScriptSignal') or ((typeof(EventSignal) == 'table') and (typeof(EventSignal.Connect) == 'function')),
+		'Promiser.FromEvent expects an RBXScriptSignal or Signal with :Connect().'
+	);
+	Ensurer.Rules({
+		{ Predicate, 'function?' },
+		{ TimeoutSeconds, 'number?' },
+	});
+
+	local EventPromise = Promiser.New(function(Resolve: (( ... any) -> ()), Reject: (( ... any) -> ()), OnCancel: ((() -> ()) -> (boolean))): ()
+		local Connection: any = nil;
+		local Settled: boolean = false;
+
+		local function DisconnectEvent(): ()
+			if Connection then
+				local ActiveConnection = Connection;
+				Connection = nil;
+				pcall(function(): ()
+					ActiveConnection:Disconnect();
+				end);
+			end
+		end
+
+		OnCancel(function(): ()
+			Settled = true;
+			DisconnectEvent();
+		end);
+
+		Connection = EventSignal:Connect(function( ...: any): ()
+			if Settled then return end
+
+			if Predicate then
+				local Success: boolean, Matched: any = pcall(Predicate, ... );
+
+				if not Success then
+					Settled = true;
+					DisconnectEvent();
+					Reject(Matched);
+
+					return;
+				end
+
+				if not Matched then return end
+			end
+
+			Settled = true;
+			DisconnectEvent();
+			Resolve( ... );
+		end);
+	end);
+
+	if TimeoutSeconds and (TimeoutSeconds > 0.0) then
+		return EventPromise:Timeout(TimeoutSeconds, 'Timed out waiting for event.');
+	end
+
+	return EventPromise;
+end
+
+function Promiser.Retry(
+	Callback:     (( ... any) -> ( ... any)),
+	Attempts:     number,
+	DelaySeconds: number?,
+	...:          any
+): (PromiserObject)
+	Ensurer.Rules({
+		{ Callback, 'function' },
+		{ Attempts, 'number' },
+		{ DelaySeconds, 'number?' },
+	});
+
+	local TotalAttempts: number = math.max(1, math.floor(Attempts));
+	local BaseDelay: number = math.max(0.0, (DelaySeconds or 0.0));
+	local Arguments = table.pack( ... );
+
+	return Promiser.New(function(Resolve: (( ... any) -> ()), Reject: (( ... any) -> ()), OnCancel: ((() -> ()) -> (boolean))): ()
+		local Cancelled: boolean = false;
+		local ActivePromise: PromiserObject? = nil;
+		local DelayPromise: PromiserObject? = nil;
+
+		OnCancel(function(): ()
+			Cancelled = true;
+
+			if ActivePromise then
+				ActivePromise:Cancel();
+				ActivePromise = nil;
+			end
+
+			if DelayPromise then
+				DelayPromise:Cancel();
+				DelayPromise = nil;
+			end
+		end);
+
+		local function ExecuteAttempt(AttemptNumber: number): ()
+			if Cancelled then return end
+
+			local AttemptPromise = Promiser.Try(Callback, table.unpack(Arguments, 1, Arguments.n));
+			ActivePromise = AttemptPromise;
+
+			AttemptPromise:AndThen(
+				function( ...: any): ()
+					ActivePromise = nil;
+					Resolve( ... );
+				end,
+				function(ErrorReason: any): ()
+					ActivePromise = nil;
+
+					if Cancelled then return end
+
+					if (AttemptNumber >= TotalAttempts) then
+						Reject(ErrorReason);
+
+						return;
+					end
+
+					if (BaseDelay > 0.0) then
+						local WaitPromise = Promiser.Delay(BaseDelay * AttemptNumber);
+						DelayPromise = WaitPromise;
+						WaitPromise:AndThen(function(): ()
+							DelayPromise = nil;
+							ExecuteAttempt(AttemptNumber + 1);
+						end);
+					else
+						ExecuteAttempt(AttemptNumber + 1);
+					end
+				end
+			);
+		end
+
+		ExecuteAttempt(1);
+	end);
+end
+
 function Promiser.All(Promises: { PromiserObject }): (PromiserObject)
 	Ensurer.Rules({
 		{ Promises, 'table' },
@@ -263,6 +443,54 @@ function Promiser.All(Promises: { PromiserObject }): (PromiserObject)
 					Settled = true;
 					CancelList(Promises, ChildPromise);
 					Reject( ... );
+				end
+			);
+		end
+	end);
+end
+
+function Promiser.Any(Promises: { PromiserObject }): (PromiserObject)
+	Ensurer.Rules({
+		{ Promises, 'table' },
+	});
+
+	local TotalCount: number = #Promises;
+
+	if (TotalCount == 0) then
+		return Promiser.Reject('[Promiser] Promiser.Any() received an empty promise list.');
+	end
+
+	return Promiser.New(function(Resolve: (( ... any) -> ()), Reject: (( ... any) -> ()), OnCancel: ((() -> ()) -> (boolean))): ()
+		local RejectionReasons: { [number]: any } = table.create(TotalCount);
+		local RejectedCount: number = 0;
+		local Settled: boolean = false;
+
+		OnCancel(function(): ()
+			Settled = true;
+			CancelList(Promises, nil);
+		end);
+
+		for Index: number = 1, TotalCount do
+			local ChildPromise = Promises[Index];
+
+			ChildPromise:AndThen(
+				function( ...: any): ()
+					if Settled then return end
+
+					Settled = true;
+					CancelList(Promises, ChildPromise);
+					Resolve( ... );
+				end,
+				function(Reason: any): ()
+					if Settled then return end
+
+					RejectionReasons[Index] = Reason;
+					RejectedCount += 1;
+
+					if (RejectedCount == TotalCount) then
+						Settled = true;
+						Reject(RejectionReasons);
+					end
 				end
 			);
 		end
@@ -427,7 +655,14 @@ function Promiser:AndThen(
 				return;
 			end
 
-			local Handler = (CurrentStatus == 'Resolved') and OnResolve or OnReject;
+			local Handler: (( ... any) -> ( ... any))? = nil;
+
+			if (CurrentStatus == 'Resolved') then
+				Handler = OnResolve;
+			elseif (CurrentStatus == 'Rejected') then
+				Handler = OnReject;
+			end
+
 			local StoredValues = self._Values;
 
 			if not Handler then
@@ -473,12 +708,50 @@ function Promiser:AndThen(
 	return ChildPromise;
 end
 
+function Promiser:Then(
+	OnResolve: (( ... any) -> ( ... any))?,
+	OnReject:  (( ... any) -> ( ... any))?
+): (PromiserObject)
+	return self:AndThen(OnResolve, OnReject);
+end
+
+function Promiser:Tap(OnResolve: (( ... any) -> ())): (PromiserObject)
+	Ensurer.Rules({
+		{ OnResolve, 'function' },
+	});
+
+	return self:AndThen(function( ...: any): ( ... any)
+		local Captured = table.pack( ... );
+		local TapResult = OnResolve(table.unpack(Captured, 1, Captured.n));
+
+		if Promiser.Is(TapResult) then
+			return (TapResult :: PromiserObject):AndThen(function(): ( ... any)
+				return table.unpack(Captured, 1, Captured.n);
+			end);
+		end
+
+		return table.unpack(Captured, 1, Captured.n);
+	end, nil);
+end
+
 function Promiser:Catch(OnReject: (( ... any) -> ( ... any))): (PromiserObject)
 	Ensurer.Rules({
 		{ OnReject, 'function' },
 	});
 
 	return self:AndThen(nil, OnReject);
+end
+
+function Promiser:Timeout(Seconds: number, RejectionValue: any?): (PromiserObject)
+	Ensurer.Rules({
+		{ Seconds, 'number' },
+	});
+
+	local TimerPromise = Promiser.Delay(Seconds):AndThen(function(): (PromiserObject)
+		return Promiser.Reject(RejectionValue or `Timed out after {Seconds}s.`);
+	end);
+
+	return Promiser.Race({ self, TimerPromise });
 end
 
 function Promiser:Finally(OnFinally: ((PromiseStatus) -> ( ... any))): (PromiserObject)
@@ -561,7 +834,7 @@ function Promiser:Finally(OnFinally: ((PromiseStatus) -> ( ... any))): (Promiser
 	return ChildPromise;
 end
 
-function Promiser:Await(): (boolean, ... any)
+function Promiser:AwaitStatus(): (PromiseStatus, ... any)
 	if (self._Status == 'Started') then
 		local WaitingThread: thread = coroutine.running();
 
@@ -576,23 +849,40 @@ function Promiser:Await(): (boolean, ... any)
 
 	self._Unhandled = false;
 
+	local CurrentStatus: PromiseStatus = self._Status;
 	local StoredValues = self._Values;
 
-	if (self._Status == 'Resolved') then
-		if StoredValues then
-			return true, table.unpack(StoredValues, 1, StoredValues.n);
-		end
-
-		return true;
-	elseif (self._Status == 'Rejected') then
-		if StoredValues then
-			return false, table.unpack(StoredValues, 1, StoredValues.n);
-		end
-
-		return false;
+	if (CurrentStatus == 'Cancelled') then
+		return 'Cancelled', 'Cancelled';
 	end
 
-	return false, 'Cancelled';
+	if StoredValues then
+		return CurrentStatus, table.unpack(StoredValues, 1, StoredValues.n);
+	end
+
+	return CurrentStatus;
+end
+
+function Promiser:Await(): (boolean, ... any)
+	local Results = table.pack(self:AwaitStatus());
+	local Status: PromiseStatus = Results[1];
+
+	if (Status == 'Resolved') then
+		return true, table.unpack(Results, 2, Results.n);
+	end
+
+	return false, table.unpack(Results, 2, Results.n);
+end
+
+function Promiser:Expect(): ( ... any)
+	local Results = table.pack(self:AwaitStatus());
+	local Status: PromiseStatus = Results[1];
+
+	if (Status == 'Resolved') then
+		return table.unpack(Results, 2, Results.n);
+	end
+
+	error(tostring(Results[2] or `Promise ended with status '{Status}'.`), 2);
 end
 
 

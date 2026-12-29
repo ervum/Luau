@@ -1,6 +1,6 @@
 --!strict
 
----> Unified process lifecycle manager combining prioritized Initialize/Start booting with prioritized game:BindToClose shutdown hooks.
+---> Unified process lifecycle manager combining fluent Registration, Knit-style Promiser-returning Start()/Boot(), reverse-order Shutdown(), and prioritized game:BindToClose hooks.
 
 local Bootstrapper = { };
 
@@ -11,7 +11,12 @@ export type BootstrapperModule = {
 	Priority:   number?,
 	Initialize: ((self: any) -> ())?,
 	Start:      ((self: any) -> ())?,
+	Shutdown:   ((self: any) -> ())?,
 	[string]:   any,
+};
+
+export type StartOptions = {
+	FailFast: boolean?,
 };
 
 export type CloseHookOptions = {
@@ -59,6 +64,7 @@ local RegisteredModules: { RegisteredModuleEntry } = { };
 local NextModuleIdentifier: number = 0;
 local IsBooting: boolean = false;
 local IsBooted: boolean = false;
+local ActiveBootPromise: any = nil;
 
 local RegisteredCloseHooks: { CloseHookEntry } = { };
 local NextHookIdentifier: number = 0;
@@ -173,13 +179,33 @@ end
 
 
 
-function Bootstrapper.Register(ModuleTable: BootstrapperModule, NameOverride: string?, PriorityOverride: number?): ()
+---> Supports both Bootstrapper.Register(Mod) and fluent Bootstrapper:Register(Mod) chaining.
+function Bootstrapper.Register(
+	FirstArg:         any,
+	SecondArg:        any,
+	ThirdArg:         any,
+	FourthArg:        any
+): (any)
+	local ModuleTable: BootstrapperModule;
+	local NameOverride: string?;
+	local PriorityOverride: number?;
+
+	if (FirstArg == Bootstrapper) then
+		ModuleTable = SecondArg;
+		NameOverride = ThirdArg;
+		PriorityOverride = FourthArg;
+	else
+		ModuleTable = FirstArg;
+		NameOverride = SecondArg;
+		PriorityOverride = ThirdArg;
+	end
+
 	Ensurer.Rules({
 		{ ModuleTable, 'table' },
 		{ NameOverride, 'string?' },
 		{ PriorityOverride, 'number?' },
 	});
-	Ensurer.Assert(not IsBooting and not IsBooted, 'Cannot register modules after Bootstrapper.Boot() has started.');
+	Ensurer.Assert(not IsBooting and not IsBooted, 'Cannot register modules after Bootstrapper.Start() has started.');
 
 	NextModuleIdentifier += 1;
 
@@ -189,9 +215,13 @@ function Bootstrapper.Register(ModuleTable: BootstrapperModule, NameOverride: st
 		Priority   = PriorityOverride or ModuleTable.Priority or 0,
 		Module     = ModuleTable,
 	});
+
+	return Bootstrapper;
 end
 
-function Bootstrapper.RegisterList(Modules: { BootstrapperModule }): ()
+function Bootstrapper.RegisterList(FirstArg: any, SecondArg: any?): (any)
+	local Modules: { BootstrapperModule } = if (FirstArg == Bootstrapper) then SecondArg else FirstArg;
+
 	Ensurer.Rules({
 		{ Modules, 'table' },
 	});
@@ -199,51 +229,133 @@ function Bootstrapper.RegisterList(Modules: { BootstrapperModule }): ()
 	for _: number, ModuleTable in Modules do
 		Bootstrapper.Register(ModuleTable, nil, nil);
 	end
+
+	return Bootstrapper;
 end
 
-function Bootstrapper.Boot(): ()
-	if IsBooting or IsBooted then return end
+function Bootstrapper.Start(FirstArg: any?, SecondArg: any?): (any)
+	local Options: StartOptions? = if (FirstArg == Bootstrapper) then SecondArg else FirstArg;
+
+	if ActiveBootPromise then
+		return ActiveBootPromise;
+	end
+
+	local FailFast: boolean = (typeof(Options) == 'table') and (Options.FailFast == true) or false;
 
 	IsBooting = true;
 
-	local StartClock: number = os.clock();
-	local OrderedModules = GetSortedModules();
+	ActiveBootPromise = Promiser.New(function(Resolve: ((number) -> ()), Reject: ((any) -> ())): ()
+		local StartClock: number = os.clock();
+		local OrderedModules = GetSortedModules();
 
-	---> Stage 1: Sequential priority-ordered Initialize() so dependencies exist before Start().
-	for _: number, Entry in OrderedModules do
-		local InitializeMethod = Entry.Module.Initialize;
+		---> Stage 1: Sequential priority-ordered Initialize() so dependencies exist before Start().
+		for _: number, Entry in OrderedModules do
+			local InitializeMethod = Entry.Module.Initialize;
 
-		if (typeof(InitializeMethod) == 'function') then
-			local Success: boolean, ErrorMessage: any = Blunderer.Try(InitializeMethod, Entry.Module);
-
-			if not Success then
-				Logger.Warn(`Initialize() failed for '{Entry.Name}': {tostring(ErrorMessage)}`, 'Bootstrapper');
-			end
-		end
-	end
-
-	---> Stage 2: Concurrent priority-ordered Start() so yielding loops never stall other systems.
-	for _: number, Entry in OrderedModules do
-		local StartMethod = Entry.Module.Start;
-
-		if (typeof(StartMethod) == 'function') then
-			task.spawn(function(): ()
-				local Success: boolean, ErrorMessage: any = Blunderer.Try(StartMethod, Entry.Module);
+			if (typeof(InitializeMethod) == 'function') then
+				local Success: boolean, ErrorMessage: any = Blunderer.Try(InitializeMethod, Entry.Module);
 
 				if not Success then
-					Logger.Warn(`Start() failed for '{Entry.Name}': {tostring(ErrorMessage)}`, 'Bootstrapper');
+					Logger.Warn(`Initialize() failed for '{Entry.Name}': {tostring(ErrorMessage)}`, 'Bootstrapper');
+
+					if FailFast then
+						IsBooting = false;
+						Reject(`Initialize() failed for '{Entry.Name}': {tostring(ErrorMessage)}`);
+
+						return;
+					end
 				end
-			end);
+			end
 		end
-	end
 
-	IsBooting = false;
-	IsBooted = true;
+		---> Stage 2: Concurrent priority-ordered Start() tracked via Promiser so callers can chain :Then/:Catch/:Await.
+		local StartPromises: { any } = { };
 
-	local ElapsedMilliseconds: number = ((os.clock() - StartClock) * 1000.0);
-	Logger.Print(`Booted {#OrderedModules} modules in {string.format('%.2f', ElapsedMilliseconds)}ms.`, 'Bootstrapper');
+		for _: number, Entry in OrderedModules do
+			local StartMethod = Entry.Module.Start;
 
-	BootCompletedSignal:Fire();
+			if (typeof(StartMethod) == 'function') then
+				local StartPromise = Promiser.New(function(ResolveStart: (() -> ()), RejectStart: ((any) -> ())): ()
+					local Success: boolean, ResultOrError: any = Blunderer.Try(StartMethod, Entry.Module);
+
+					if not Success then
+						Logger.Warn(`Start() failed for '{Entry.Name}': {tostring(ResultOrError)}`, 'Bootstrapper');
+
+						if FailFast then
+							RejectStart(`Start() failed for '{Entry.Name}': {tostring(ResultOrError)}`);
+
+							return;
+						end
+					elseif Promiser.Is(ResultOrError) then
+						local Ok: boolean, InnerError: any = (ResultOrError :: any):Await();
+
+						if not Ok then
+							Logger.Warn(`Async Start() rejected for '{Entry.Name}': {tostring(InnerError)}`, 'Bootstrapper');
+
+							if FailFast then
+								RejectStart(InnerError);
+
+								return;
+							end
+						end
+					end
+
+					ResolveStart();
+				end);
+
+				table.insert(StartPromises, StartPromise);
+			end
+		end
+
+		if (#StartPromises > 0) then
+			local CombinedPromise = FailFast and Promiser.All(StartPromises) or Promiser.AllSettled(StartPromises);
+			local AllOk: boolean, FailureReason: any = CombinedPromise:Await();
+
+			if not AllOk and FailFast then
+				IsBooting = false;
+				Reject(FailureReason);
+
+				return;
+			end
+		end
+
+		IsBooting = false;
+		IsBooted = true;
+
+		local ElapsedMilliseconds: number = ((os.clock() - StartClock) * 1000.0);
+		Logger.Print(`Booted {#OrderedModules} modules in {string.format('%.2f', ElapsedMilliseconds)}ms.`, 'Bootstrapper');
+
+		BootCompletedSignal:Fire(ElapsedMilliseconds);
+		Resolve(ElapsedMilliseconds);
+	end);
+
+	return ActiveBootPromise;
+end
+
+function Bootstrapper.Boot(FirstArg: any?, SecondArg: any?): (any)
+	return Bootstrapper.Start(FirstArg, SecondArg);
+end
+
+function Bootstrapper.Shutdown(): (any)
+	local OrderedModules = GetSortedModules();
+
+	return Promiser.New(function(Resolve: (() -> ())): ()
+		---> Shut down in reverse boot order so dependents tear down before core services.
+		for Index: number = #OrderedModules, 1, -1 do
+			local Entry = OrderedModules[Index];
+			local ShutdownMethod = Entry.Module.Shutdown;
+
+			if (typeof(ShutdownMethod) == 'function') then
+				local Success: boolean, ErrorMessage: any = Blunderer.Try(ShutdownMethod, Entry.Module);
+
+				if not Success then
+					Logger.Warn(`Shutdown() failed for '{Entry.Name}': {tostring(ErrorMessage)}`, 'Bootstrapper');
+				end
+			end
+		end
+
+		Resolve();
+	end);
 end
 
 function Bootstrapper.IsBooted(): (boolean)
@@ -254,6 +366,18 @@ function Bootstrapper.WaitForBoot(): ()
 	if IsBooted then return end
 
 	BootCompletedSignal:Wait();
+end
+
+function Bootstrapper.WhenBooted(): (any)
+	if IsBooted then
+		return Promiser.Resolve();
+	end
+
+	if ActiveBootPromise then
+		return ActiveBootPromise;
+	end
+
+	return Promiser.FromEvent(BootCompletedSignal);
 end
 
 function Bootstrapper.OnClose(

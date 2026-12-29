@@ -22,8 +22,8 @@ export type ProximityControllerConfiguration = {
 };
 
 export type ProximityControllerObject = {
-	Start:   ((self: ProximityControllerObject) -> ()),
-	Stop:    ((self: ProximityControllerObject) -> ()),
+	Start:   ((self: ProximityControllerObject) -> (ProximityControllerObject)),
+	Stop:    ((self: ProximityControllerObject) -> (ProximityControllerObject)),
 	Destroy: ((self: ProximityControllerObject) -> ()),
 };
 
@@ -210,8 +210,10 @@ function ProximityController:_UnregisterInteractionRegion(Candidate: Instance, A
 	end
 end
 
-function ProximityController:Start(): ()
-	if self._Destroyed or self._Running then return end
+function ProximityController:Start(): (ProximityControllerObject)
+	if self._Destroyed or self._Running then
+		return (self :: any) :: ProximityControllerObject;
+	end
 
 	self._Running = true;
 
@@ -397,10 +399,14 @@ function ProximityController:Start(): ()
 	});
 
 	self._Janitor:Add(RegionHandle, 'Stop', 'RegionPulse');
+
+	return (self :: any) :: ProximityControllerObject;
 end
 
-function ProximityController:Stop(): ()
-	if not self._Running then return end
+function ProximityController:Stop(): (ProximityControllerObject)
+	if not self._Running then
+		return (self :: any) :: ProximityControllerObject;
+	end
 
 	self._Running = false;
 	self._Janitor:Cleanup();
@@ -408,6 +414,8 @@ function ProximityController:Stop(): ()
 	table.clear(self._ZoneRegions);
 	table.clear(self._InsideMap);
 	self._ActiveZone = nil;
+
+	return (self :: any) :: ProximityControllerObject;
 end
 
 function ProximityController:Destroy(): ()

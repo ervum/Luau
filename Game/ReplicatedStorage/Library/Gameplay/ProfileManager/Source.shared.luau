@@ -33,18 +33,24 @@ export type ProfileObject = {
 	SessionEnded: any,
 	IsActive:     ((self: ProfileObject) -> (boolean)),
 	Save:         ((self: ProfileObject) -> (boolean)),
+	SaveAsync:    ((self: ProfileObject) -> (any)),
 	Release:      ((self: ProfileObject) -> (boolean)),
+	ReleaseAsync: ((self: ProfileObject) -> (any)),
 };
 
 export type ProfileManagerObject = {
-	Start:          ((self: ProfileManagerObject) -> ()),
-	LoadProfile:    ((self: ProfileManagerObject, Key: string) -> (ProfileObject?)),
-	GetProfile:     ((self: ProfileManagerObject, Key: string) -> (ProfileObject?)),
-	ListVersions:   ((self: ProfileManagerObject, Key: string, SortDirection: Enum.SortDirection?, MinimumDate: number?, MaximumDate: number?, PageSize: number?) -> ({ VersionEntry })),
-	GetVersion:     ((self: ProfileManagerObject, Key: string, VersionIdentifier: string) -> ({ [string]: any }?)),
-	RestoreVersion: ((self: ProfileManagerObject, Key: string, VersionIdentifier: string, ForceOverrideLock: boolean?) -> (boolean)),
-	ReleaseAll:     ((self: ProfileManagerObject) -> ()),
-	Destroy:        ((self: ProfileManagerObject) -> ()),
+	Start:               ((self: ProfileManagerObject) -> (ProfileManagerObject)),
+	LoadProfile:         ((self: ProfileManagerObject, Key: string) -> (ProfileObject?)),
+	LoadProfileAsync:    ((self: ProfileManagerObject, Key: string) -> (any)),
+	GetProfile:          ((self: ProfileManagerObject, Key: string) -> (ProfileObject?)),
+	ListVersions:        ((self: ProfileManagerObject, Key: string, SortDirection: Enum.SortDirection?, MinimumDate: number?, MaximumDate: number?, PageSize: number?) -> ({ VersionEntry })),
+	ListVersionsAsync:   ((self: ProfileManagerObject, Key: string, SortDirection: Enum.SortDirection?, MinimumDate: number?, MaximumDate: number?, PageSize: number?) -> (any)),
+	GetVersion:          ((self: ProfileManagerObject, Key: string, VersionIdentifier: string) -> ({ [string]: any }?)),
+	GetVersionAsync:     ((self: ProfileManagerObject, Key: string, VersionIdentifier: string) -> (any)),
+	RestoreVersion:      ((self: ProfileManagerObject, Key: string, VersionIdentifier: string, ForceOverrideLock: boolean?) -> (boolean)),
+	RestoreVersionAsync: ((self: ProfileManagerObject, Key: string, VersionIdentifier: string, ForceOverrideLock: boolean?) -> (any)),
+	ReleaseAll:          ((self: ProfileManagerObject) -> ()),
+	Destroy:             ((self: ProfileManagerObject) -> ()),
 };
 
 type SessionLockRecord = {
@@ -74,6 +80,7 @@ local Serializer = Library.Module.Serializer;
 local Signal = Library.Module.Signal;
 local Janitor = Library.Module.Janitor;
 local Promiser = Library.Module.Promiser;
+local Spawner = Library.Module.Spawner;
 local Pulse = Library.Module.Pulse;
 local Bootstrapper = Library.Module.Bootstrapper;
 local Blunderer = Library.Module.Blunderer;
@@ -125,6 +132,18 @@ function ProfileHandleClass:Save(): (boolean)
 	return self._Manager:_WriteProfile(self, false);
 end
 
+function ProfileHandleClass:SaveAsync(): (any)
+	return Spawner.Run(function(): (boolean)
+		local Saved: boolean = self:Save();
+
+		if not Saved then
+			error(`[ProfileManager] Failed to save profile '{self.Key}'.`);
+		end
+
+		return true;
+	end);
+end
+
 function ProfileHandleClass:Release(): (boolean)
 	if not self._Active then
 		return false;
@@ -140,6 +159,12 @@ function ProfileHandleClass:Release(): (boolean)
 	self.Store:Destroy();
 
 	return Saved;
+end
+
+function ProfileHandleClass:ReleaseAsync(): (any)
+	return Spawner.Run(function(): (boolean)
+		return self:Release();
+	end);
 end
 
 function ProfileManager.New(Configuration: ProfileManagerConfiguration): (ProfileManagerObject)
@@ -204,6 +229,12 @@ function ProfileManager.AwardBadge(TargetPlayer: Player, BadgeIdentifier: number
 	end);
 
 	return AwardSuccess;
+end
+
+function ProfileManager.AwardBadgeAsync(TargetPlayer: Player, BadgeIdentifier: number): (any)
+	return Spawner.Run(function(): (boolean)
+		return ProfileManager.AwardBadge(TargetPlayer, BadgeIdentifier);
+	end);
 end
 
 function ProfileManager:_WriteProfile(Profile: any, ReleaseLock: boolean): (boolean)
@@ -271,8 +302,10 @@ function ProfileManager:_WriteProfile(Profile: any, ReleaseLock: boolean): (bool
 	return false;
 end
 
-function ProfileManager:Start(): ()
-	if self._Destroyed or self._Started then return end
+function ProfileManager:Start(): (ProfileManagerObject)
+	if self._Destroyed or self._Started then
+		return (self :: any) :: ProfileManagerObject;
+	end
 
 	self._Started = true;
 
@@ -327,6 +360,20 @@ function ProfileManager:Start(): ()
 	});
 
 	self._Janitor:Add(DisconnectClose, true);
+
+	return (self :: any) :: ProfileManagerObject;
+end
+
+function ProfileManager:LoadProfileAsync(Key: string): (any)
+	return Spawner.Run(function(): (ProfileObject)
+		local Loaded = self:LoadProfile(Key);
+
+		if not Loaded then
+			error(`[ProfileManager] Unable to claim session lock for profile '{Key}'.`);
+		end
+
+		return Loaded;
+	end);
 end
 
 function ProfileManager:LoadProfile(Key: string): (ProfileObject?)
@@ -505,6 +552,18 @@ function ProfileManager:ListVersions(
 	return CollectedVersions;
 end
 
+function ProfileManager:ListVersionsAsync(
+	Key:           string,
+	SortDirection: Enum.SortDirection?,
+	MinimumDate:   number?,
+	MaximumDate:   number?,
+	PageSize:      number?
+): (any)
+	return Spawner.Run(function(): ({ VersionEntry })
+		return self:ListVersions(Key, SortDirection, MinimumDate, MaximumDate, PageSize);
+	end);
+end
+
 function ProfileManager:GetVersion(Key: string, VersionIdentifier: string): ({ [string]: any }?)
 	Ensurer.Rules({
 		{ Key, 'string' },
@@ -526,6 +585,18 @@ function ProfileManager:GetVersion(Key: string, VersionIdentifier: string): ({ [
 	end
 
 	return Envelope.Data or Envelope;
+end
+
+function ProfileManager:GetVersionAsync(Key: string, VersionIdentifier: string): (any)
+	return Spawner.Run(function(): ({ [string]: any })
+		local Snapshot = self:GetVersion(Key, VersionIdentifier);
+
+		if not Snapshot then
+			error(`[ProfileManager] Version '{VersionIdentifier}' not found for key '{Key}'.`);
+		end
+
+		return Snapshot;
+	end);
 end
 
 function ProfileManager:RestoreVersion(Key: string, VersionIdentifier: string, ForceOverrideLock: boolean?): (boolean)
@@ -590,6 +661,18 @@ function ProfileManager:RestoreVersion(Key: string, VersionIdentifier: string, F
 	end
 
 	return WriteSuccess;
+end
+
+function ProfileManager:RestoreVersionAsync(Key: string, VersionIdentifier: string, ForceOverrideLock: boolean?): (any)
+	return Spawner.Run(function(): (boolean)
+		local Restored: boolean = self:RestoreVersion(Key, VersionIdentifier, ForceOverrideLock);
+
+		if not Restored then
+			error(`[ProfileManager] Failed to restore version '{VersionIdentifier}' for key '{Key}'.`);
+		end
+
+		return true;
+	end);
 end
 
 function ProfileManager:ReleaseAll(): ()

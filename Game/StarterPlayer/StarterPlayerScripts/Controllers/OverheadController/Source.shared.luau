@@ -1,21 +1,13 @@
 --!strict
 
----> Configures overhead Player Information BillboardGuis for all player characters with reactive Rank attribute updates.
-
-local OverheadController = {
-	Name     = 'OverheadController',
-	Priority = 25,
-};
-
-
+---> Constructor.Controller configuring overhead Player Information BillboardGuis with reactive Rank attribute updates.
 
 local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
+local Constructor = Library.Module.Constructor;
 local Observer = Library.Module.Observer;
 local Janitor = Library.Module.Janitor;
-
-local ControllerJanitor: any = nil;
 
 
 
@@ -46,13 +38,11 @@ local function BindOverheadInterface(TargetPlayer: Player, Character: Model): ((
 		end
 	end
 
-	local StopRankAttributeObserver = Observer.ObserveAttribute(TargetPlayer, 'Rank', function(NewRank: any): ()
+	CharacterJanitor:Add(Observer.ObserveAttribute(TargetPlayer, 'Rank', function(NewRank: any): ()
 		if (NewRank ~= nil) then
 			UpdateRankLabel(NewRank);
 		end
-	end);
-
-	CharacterJanitor:Add(StopRankAttributeObserver, true);
+	end), true);
 
 	return function(): ()
 		CharacterJanitor:Destroy();
@@ -61,14 +51,14 @@ end
 
 
 
-function OverheadController.Initialize(): ()
-	ControllerJanitor = Janitor.New();
-end
+local OverheadController = Constructor.Controller({
+	Name     = 'OverheadController',
+	Priority = 25,
 
-function OverheadController.Start(): ()
-	local StopCharacterObserver = Observer.ObserveCharacter(BindOverheadInterface);
-	ControllerJanitor:Add(StopCharacterObserver, true);
-end
+	Start = function(self: any): ()
+		self._Janitor:Add(Observer.ObserveCharacter(BindOverheadInterface), true);
+	end,
+});
 
 
 

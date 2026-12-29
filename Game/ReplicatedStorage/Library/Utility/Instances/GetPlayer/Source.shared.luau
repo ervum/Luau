@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
 local Services = Library.Module.Services;
+local Spawner = Library.Module.Spawner;
 local Ensurer = Library.Module.Ensurer;
 
 local Players = Services.Players;
@@ -60,6 +61,12 @@ function GetPlayer.Resolve(TargetPlayer: Player?, TimeoutSeconds: number?): (Pla
 	local ValidRootPart: BasePart? = (HumanoidRootPart and HumanoidRootPart:IsA('BasePart')) and HumanoidRootPart or nil;
 
 	return ResolvedPlayer, Character, ValidHumanoid, ValidRootPart, Workspace.CurrentCamera;
+end
+
+function GetPlayer.ResolveAsync(TargetPlayer: Player?, TimeoutSeconds: number?): (any)
+	return Spawner.Run(function(): (Player?, Model?, Humanoid?, BasePart?, Camera?)
+		return GetPlayer.Resolve(TargetPlayer, TimeoutSeconds);
+	end);
 end
 
 

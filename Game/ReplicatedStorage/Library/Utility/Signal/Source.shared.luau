@@ -19,6 +19,7 @@ export type SignalObject<T ... > = {
 	Connect:       ((self: SignalObject<T ... >, Callback: ((T ... ) -> ())) -> (Connection)),
 	Once:          ((self: SignalObject<T ... >, Callback: ((T ... ) -> ())) -> (Connection)),
 	Wait:          ((self: SignalObject<T ... >) -> (T ... )),
+	WaitAsync:     ((self: SignalObject<T ... >, TimeoutSeconds: number?) -> (any)),
 	Fire:          ((self: SignalObject<T ... >, T ... ) -> ()),
 	DisconnectAll: ((self: SignalObject<T ... >) -> ()),
 	Destroy:       ((self: SignalObject<T ... >) -> ()),
@@ -39,6 +40,7 @@ local Library = require(ReplicatedStorage.Library);
 
 local Blunderer = Library.Module.Blunderer;
 local Ensurer = Library.Module.Ensurer;
+local Promiser = Library.Module.Promiser;
 
 local FreeRunnerThread: thread? = nil;
 
@@ -160,6 +162,12 @@ function Signal:Wait(): ( ... any)
 	end);
 
 	return coroutine.yield();
+end
+
+function Signal:WaitAsync(TimeoutSeconds: number?): (any)
+	Ensurer.Assert(not self._Destroyed, 'Cannot wait on a destroyed Signal.');
+
+	return Promiser.FromEvent(self, nil, TimeoutSeconds);
 end
 
 function Signal:Fire( ...: any): ()

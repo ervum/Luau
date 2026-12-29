@@ -18,9 +18,9 @@ export type SoftShutdownConfiguration = {
 };
 
 export type SoftShutdownServiceObject = {
-	Start:           ((self: SoftShutdownServiceObject) -> ()),
+	Start:           ((self: SoftShutdownServiceObject) -> (SoftShutdownServiceObject)),
 	ExecuteShutdown: ((self: SoftShutdownServiceObject, DelaySeconds: number?) -> ()),
-	Broadcast:       ((self: SoftShutdownServiceObject, Title: string, Body: string) -> ()),
+	Broadcast:       ((self: SoftShutdownServiceObject, Title: string, Body: string) -> (SoftShutdownServiceObject)),
 	Destroy:         ((self: SoftShutdownServiceObject) -> ()),
 };
 
@@ -61,12 +61,14 @@ function SoftShutdownService.New(Configuration: SoftShutdownConfiguration?): (So
 	return (InstanceObject :: any) :: SoftShutdownServiceObject;
 end
 
-function SoftShutdownService:Broadcast(Title: string, Body: string): ()
+function SoftShutdownService:Broadcast(Title: string, Body: string): (SoftShutdownServiceObject)
 	local NotifyRemote: RemoteEvent? = self._Configuration.NotifyRemote;
 
 	if NotifyRemote then
 		Blink.Dispatch(NotifyRemote, { Title, Body });
 	end
+
+	return (self :: any) :: SoftShutdownServiceObject;
 end
 
 function SoftShutdownService:_TeleportPlayers(
@@ -141,8 +143,10 @@ function SoftShutdownService:ExecuteShutdown(DelaySeconds: number?): ()
 	self:_TeleportPlayers(DestinationPlaceIdentifier, Players:GetPlayers(), TeleportOptionsInstance);
 end
 
-function SoftShutdownService:Start(): ()
-	if self._Destroyed or self._Started then return end
+function SoftShutdownService:Start(): (SoftShutdownServiceObject)
+	if self._Destroyed or self._Started then
+		return (self :: any) :: SoftShutdownServiceObject;
+	end
 
 	self._Started = true;
 
@@ -191,6 +195,8 @@ function SoftShutdownService:Start(): ()
 
 		self._Janitor:Add(DisconnectClose, true);
 	end
+
+	return (self :: any) :: SoftShutdownServiceObject;
 end
 
 function SoftShutdownService:Destroy(): ()

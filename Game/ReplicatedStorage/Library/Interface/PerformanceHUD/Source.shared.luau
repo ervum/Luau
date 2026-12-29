@@ -21,9 +21,9 @@ export type PerformanceHUDConfiguration = {
 
 export type PerformanceHUDObject = {
 	Updated:    any,
-	Show:       ((self: PerformanceHUDObject) -> ()),
-	Hide:       ((self: PerformanceHUDObject) -> ()),
-	Toggle:     ((self: PerformanceHUDObject) -> ()),
+	Show:       ((self: PerformanceHUDObject) -> (PerformanceHUDObject)),
+	Hide:       ((self: PerformanceHUDObject) -> (PerformanceHUDObject)),
+	Toggle:     ((self: PerformanceHUDObject) -> (PerformanceHUDObject)),
 	GetMetrics: ((self: PerformanceHUDObject) -> (PerformanceMetrics)),
 	Destroy:    ((self: PerformanceHUDObject) -> ()),
 };
@@ -324,8 +324,10 @@ function PerformanceHUD.New(ParentOverride: Instance?, Configuration: Performanc
 	return (InstanceObject :: any) :: PerformanceHUDObject;
 end
 
-function PerformanceHUD:Show(): ()
-	if self._Destroyed or self._Visible then return end
+function PerformanceHUD:Show(): (PerformanceHUDObject)
+	if self._Destroyed or self._Visible then
+		return (self :: any) :: PerformanceHUDObject;
+	end
 
 	self._Visible = true;
 
@@ -340,10 +342,14 @@ function PerformanceHUD:Show(): ()
 	self._Pill.Visible = true;
 	self._Pill.Position = HiddenPosition;
 	self._VisibilityTween = TweenManager.Play(self._Pill, { Position = VisiblePosition }, 0.25);
+
+	return (self :: any) :: PerformanceHUDObject;
 end
 
-function PerformanceHUD:Hide(): ()
-	if self._Destroyed or not self._Visible then return end
+function PerformanceHUD:Hide(): (PerformanceHUDObject)
+	if self._Destroyed or not self._Visible then
+		return (self :: any) :: PerformanceHUDObject;
+	end
 
 	self._Visible = false;
 
@@ -363,14 +369,18 @@ function PerformanceHUD:Hide(): ()
 			self._Pill.Visible = false;
 		end
 	end);
+
+	return (self :: any) :: PerformanceHUDObject;
 end
 
-function PerformanceHUD:Toggle(): ()
+function PerformanceHUD:Toggle(): (PerformanceHUDObject)
 	if self._Visible then
 		self:Hide();
 	else
 		self:Show();
 	end
+
+	return (self :: any) :: PerformanceHUDObject;
 end
 
 function PerformanceHUD:GetMetrics(): (PerformanceMetrics)

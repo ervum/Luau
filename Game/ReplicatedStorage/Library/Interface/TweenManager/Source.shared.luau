@@ -20,6 +20,7 @@ local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
 local Services = Library.Module.Services;
+local Promiser = Library.Module.Promiser;
 local Ensurer = Library.Module.Ensurer;
 
 local TweenService = Services.TS;
@@ -98,6 +99,32 @@ function TweenManager.Play(
 	CreatedTween:Play();
 
 	return CreatedTween;
+end
+
+function TweenManager.PlayAsync(
+	TargetInstance:  Instance,
+	GoalProperties:  { [string]: any },
+	Duration:        number?,
+	EasingStyle:     Enum.EasingStyle?,
+	EasingDirection: Enum.EasingDirection?
+): (any)
+	local ActiveTween = TweenManager.Play(TargetInstance, GoalProperties, Duration, EasingStyle, EasingDirection);
+
+	return Promiser.New(function(Resolve: ((Enum.PlaybackState) -> ()), _Reject: any, OnCancel: ((() -> ()) -> (boolean))): ()
+		local Connection: RBXScriptConnection?;
+
+		OnCancel(function(): ()
+			if Connection and Connection.Connected then
+				Connection:Disconnect();
+			end
+
+			ActiveTween:Cancel();
+		end);
+
+		Connection = ActiveTween.Completed:Once(function(PlaybackState: Enum.PlaybackState): ()
+			Resolve(PlaybackState);
+		end);
+	end);
 end
 
 function TweenManager.GetRelativeReferencePoints(TargetObject: GuiObject): (ReferencePoints)
@@ -187,6 +214,26 @@ function TweenManager.Resize(TargetObject: GuiObject, Amplification: number?, Du
 	return ResizeTween;
 end
 
+function TweenManager.ResizeAsync(TargetObject: GuiObject, Amplification: number?, Duration: number?): (any)
+	local ActiveTween = TweenManager.Resize(TargetObject, Amplification, Duration);
+
+	return Promiser.New(function(Resolve: ((Enum.PlaybackState) -> ()), _Reject: any, OnCancel: ((() -> ()) -> (boolean))): ()
+		local Connection: RBXScriptConnection?;
+
+		OnCancel(function(): ()
+			if Connection and Connection.Connected then
+				Connection:Disconnect();
+			end
+
+			ActiveTween:Cancel();
+		end);
+
+		Connection = ActiveTween.Completed:Once(function(PlaybackState: Enum.PlaybackState): ()
+			Resolve(PlaybackState);
+		end);
+	end);
+end
+
 function TweenManager.Rotate(TargetObject: GuiObject, Addition: number, Duration: number?): ()
 	Ensurer.Rules({
 		{ TargetObject, 'GuiObject', 'IsA' },
@@ -209,6 +256,53 @@ function TweenManager.Rotate(TargetObject: GuiObject, Addition: number, Duration
 		if not PlayRotationStep(TargetObject, (BaseRotation - Addition), ResolvedDuration, ActiveToken) then return end
 
 		PlayRotationStep(TargetObject, BaseRotation, ResolvedDuration, ActiveToken);
+	end);
+end
+
+function TweenManager.RotateAsync(TargetObject: GuiObject, Addition: number, Duration: number?): (any)
+	Ensurer.Rules({
+		{ TargetObject, 'GuiObject', 'IsA' },
+		{ Addition, 'number' },
+		{ Duration, 'number?' },
+	});
+
+	local ResolvedDuration: number = Duration or 0.2;
+
+	if (OriginalRotationMap[TargetObject] == nil) then
+		OriginalRotationMap[TargetObject] = TargetObject.Rotation;
+	end
+
+	local BaseRotation: number = OriginalRotationMap[TargetObject];
+	local ActiveToken: number = ((ActiveRotationTokens[TargetObject] or 0) + 1);
+	ActiveRotationTokens[TargetObject] = ActiveToken;
+
+	return Promiser.New(function(Resolve: ((boolean) -> ()), _Reject: any, OnCancel: ((() -> ()) -> (boolean))): ()
+		OnCancel(function(): ()
+			if (ActiveRotationTokens[TargetObject] == ActiveToken) then
+				ActiveRotationTokens[TargetObject] = (ActiveToken + 1);
+			end
+
+			local PreviousTween = ActiveRotationTweens[TargetObject];
+
+			if PreviousTween then
+				PreviousTween:Cancel();
+			end
+		end);
+
+		if not PlayRotationStep(TargetObject, (BaseRotation + Addition), ResolvedDuration, ActiveToken) then
+			Resolve(false);
+
+			return;
+		end
+
+		if not PlayRotationStep(TargetObject, (BaseRotation - Addition), ResolvedDuration, ActiveToken) then
+			Resolve(false);
+
+			return;
+		end
+
+		local Completed: boolean = PlayRotationStep(TargetObject, BaseRotation, ResolvedDuration, ActiveToken);
+		Resolve(Completed);
 	end);
 end
 

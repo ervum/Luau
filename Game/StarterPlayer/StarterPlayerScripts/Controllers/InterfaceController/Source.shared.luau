@@ -1,13 +1,6 @@
 --!strict
 
----> Owns the client WindowManager, dynamic PopUp assembly, tagged button bindings, smooth UIRotate loops, reactive currency HUD, and Notify/Summon callbacks.
-
-local InterfaceController = {
-	Name     = 'InterfaceController',
-	Priority = 80,
-};
-
-
+---> Constructor.Controller owning WindowManager, dynamic PopUp assembly, tagged button bindings, smooth UIRotate loops, reactive currency HUD, and Notify/Summon callbacks.
 
 local Players = game:GetService('Players');
 local ReplicatedStorage = game:GetService('ReplicatedStorage');
@@ -18,13 +11,13 @@ local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait();
 local ControllersFolder = LocalPlayer:WaitForChild('PlayerScripts'):WaitForChild('Controllers');
 local ClientDataController = require(ControllersFolder:WaitForChild('ClientDataController'));
 
+local Constructor = Library.Module.Constructor;
 local WindowManager = Library.Module.WindowManager;
 local Observer = Library.Module.Observer;
 local Pulse = Library.Module.Pulse;
 local Mathematics = Library.Module.Mathematics;
 local Blink = Library.Module.Blink;
 local Cacher = Library.Module.Cacher;
-local Janitor = Library.Module.Janitor;
 local Blunderer = Library.Module.Blunderer;
 local Logger = Library.Module.Logger;
 
@@ -33,7 +26,6 @@ local RotationDegreesPerSecond: number = 45.0;
 local InterfaceRoot: ScreenGui? = nil;
 local MainCenter: Instance? = nil;
 local ActiveWindowManager: any = nil;
-local ControllerJanitor: any = nil;
 
 
 
@@ -45,7 +37,7 @@ local function FindInterfaceElement(ElementName: string): (Instance?)
 	return InterfaceRoot:FindFirstChild(ElementName, true);
 end
 
-local function BindCurrencyHUD(): ()
+local function BindCurrencyHUD(ControllerJanitor: any): ()
 	local GoldCoinsContainer = FindInterfaceElement('00. Gold Coins');
 	local DiamondCoinsContainer = FindInterfaceElement('01. Diamond Coins');
 
@@ -61,7 +53,7 @@ local function BindCurrencyHUD(): ()
 	end
 
 	if DiamondLabel and DiamondLabel:IsA('TextLabel') then
-	local DisconnectDiamonds = ClientDataController.OnChanged('Inventory.Currencies.Diamond Coins', function(NewValue: any): ()
+		local DisconnectDiamonds = ClientDataController.OnChanged('Inventory.Currencies.Diamond Coins', function(NewValue: any): ()
 			DiamondLabel.Text = Mathematics.Abbreviate(tonumber(NewValue) or 0.0, 1);
 		end);
 
@@ -288,9 +280,11 @@ local function BindTaggedButton(TargetInstance: Instance): ()
 	);
 end
 
-local function BindNetworkCallbacks(): ()
+local function BindNetworkCallbacks(Controller: any): ()
+	local ControllerJanitor = Controller._Janitor;
+
 	---> Soft shutdown and server announcement notifications.
-	task.spawn(function(): ()
+	Controller._Scope:Spawn(function(): ()
 		local RemotesFolder = ReplicatedStorage:WaitForChild('Remotes', 10.0);
 		local NotifyRemote = (RemotesFolder and RemotesFolder:WaitForChild('NotifyRemote', 10.0))
 			or Library.Communication('NotifyRemote');
@@ -307,7 +301,7 @@ local function BindNetworkCallbacks(): ()
 	end);
 
 	---> Summon results pushed from SummonServerService via Blink.
-	task.spawn(function(): ()
+	Controller._Scope:Spawn(function(): ()
 		local Success: boolean, SummonEndpoint: any = Blunderer.Try(function(): (any)
 			return Blink.Define({
 				Name   = 'Summon',
@@ -335,122 +329,127 @@ end
 
 
 
-function InterfaceController.Initialize(): ()
-	ControllerJanitor = Janitor.New();
+local InterfaceController = Constructor.Controller({
+	Name     = 'InterfaceController',
+	Priority = 80,
 
-	local PlayerGUI = LocalPlayer:WaitForChild('PlayerGui');
-	local FoundInterface = PlayerGUI:WaitForChild('Interface', 15.0);
+	Initialize = function(self: any): ()
+		local PlayerGUI = LocalPlayer:WaitForChild('PlayerGui');
+		local FoundInterface = PlayerGUI:WaitForChild('Interface', 15.0);
 
-	if not FoundInterface or not FoundInterface:IsA('ScreenGui') then
-		Logger.Warn('PlayerGui.Interface ScreenGui was not found.', 'InterfaceController');
+		if not FoundInterface or not FoundInterface:IsA('ScreenGui') then
+			Logger.Warn('PlayerGui.Interface ScreenGui was not found.', 'InterfaceController');
 
-		return;
-	end
+			return;
+		end
 
-	InterfaceRoot = FoundInterface;
-	MainCenter = FindInterfaceElement('Main Center');
-	ActiveWindowManager = WindowManager.New(InterfaceRoot, nil);
-	ControllerJanitor:Add(ActiveWindowManager, 'Destroy');
-end
+		InterfaceRoot = FoundInterface;
+		MainCenter = FindInterfaceElement('Main Center');
+		ActiveWindowManager = WindowManager.New(InterfaceRoot, nil);
+		self._Janitor:Add(ActiveWindowManager, 'Destroy');
+	end,
 
-function InterfaceController.Start(): ()
-	if not InterfaceRoot or not ActiveWindowManager then return end
+	Start = function(self: any): ()
+		if not InterfaceRoot or not ActiveWindowManager then return end
 
-	local StopPopUpObserver = Observer.ObserveTag('PopUp Content', function(PopUpContent: Instance): ()
-		BuildPopUpFromContent(PopUpContent);
-	end);
-	
-	local StopButtonObserver = Observer.ObserveTag('GUIButton', function(ButtonInstance: Instance): ()
-		BindTaggedButton(ButtonInstance);
-	end, { InterfaceRoot });
+		self._Janitor:Add(Observer.ObserveTag('PopUp Content', function(PopUpContent: Instance): ()
+			BuildPopUpFromContent(PopUpContent);
+		end), true);
 
-	local StopRotateObserver = Observer.ObserveTag('UIRotate', function(RotatingObject: Instance): ((() -> ())?)
-		if not RotatingObject:IsA('GuiObject') then
+		self._Janitor:Add(Observer.ObserveTag('GUIButton', function(ButtonInstance: Instance): ()
+			BindTaggedButton(ButtonInstance);
+		end, { InterfaceRoot }), true);
+
+		self._Janitor:Add(Observer.ObserveTag('UIRotate', function(RotatingObject: Instance): ((() -> ())?)
+			if not RotatingObject:IsA('GuiObject') then
+				return nil;
+			end
+
+			local RotateHandle = Pulse.Start({
+				Method = function(DeltaTime: number): ()
+					if not RotatingObject.Parent then return end
+
+					local NextRotation: number = (RotatingObject.Rotation + (RotationDegreesPerSecond * DeltaTime));
+
+					if (NextRotation > 180.0) then
+						NextRotation -= 360.0;
+					end
+
+					RotatingObject.Rotation = NextRotation;
+				end,
+				Await         = 0.0,
+				SignalType    = 'RenderStepped',
+				PassDeltaTime = { true },
+			});
+
+			return function(): ()
+				RotateHandle:Stop();
+			end;
+		end, { InterfaceRoot }), true);
+
+		BindCurrencyHUD(self._Janitor);
+		BindNetworkCallbacks(self);
+	end,
+
+	Shutdown = function(_self: any): ()
+		ActiveWindowManager = nil;
+		MainCenter = nil;
+		InterfaceRoot = nil;
+	end,
+
+	EnsureWindow = function(Title: string): (any?)
+		if not MainCenter or not ActiveWindowManager then
 			return nil;
 		end
 
-		local RotateHandle = Pulse.Start({
-			Method = function(DeltaTime: number): ()
-				if not RotatingObject.Parent then return end
+		local ExistingHandle = ActiveWindowManager:GetWindow(Title);
 
-				local NextRotation: number = (RotatingObject.Rotation + (RotationDegreesPerSecond * DeltaTime));
+		if ExistingHandle then
+			return ExistingHandle;
+		end
 
-				if (NextRotation > 180.0) then
-					NextRotation -= 360.0;
-				end
+		local PopUpTemplate = FindInterfaceElement('PopUp') or Library.Instance('PopUp', nil, nil);
+		local NewPopUp: GuiObject;
 
-				RotatingObject.Rotation = NextRotation;
-			end,
-			Await         = 0.0,
-			SignalType    = 'RenderStepped',
-			PassDeltaTime = { true },
+		if PopUpTemplate and PopUpTemplate:IsA('GuiObject') then
+			NewPopUp = PopUpTemplate:Clone();
+			NewPopUp.Name = Title;
+
+			local ContentContainer = NewPopUp:FindFirstChild('Content');
+			local StaticFrame = ContentContainer and ContentContainer:FindFirstChild('Static') or nil;
+			local TitleLabel = StaticFrame and StaticFrame:FindFirstChild('Title') or nil;
+
+			if TitleLabel and TitleLabel:IsA('TextLabel') then
+				TitleLabel.Text = Title;
+			end
+		else
+			NewPopUp = CreateFallbackPopUp(Title);
+		end
+
+		NewPopUp.Parent = MainCenter;
+
+		local Handle = ActiveWindowManager:RegisterWindow(NewPopUp, {
+			Draggable          = true,
+			Resizable          = true,
+			DoubleClickRestore = true,
+			ParallaxBackground = true,
+			ProximityPeek      = true,
+			StartOpen          = false,
 		});
 
-		return function(): ()
-			RotateHandle:Stop();
-		end;
-	end, { InterfaceRoot });
+		local CloseButton = NewPopUp:FindFirstChild('Close', true);
 
-	ControllerJanitor:Add(StopPopUpObserver, true);
-	ControllerJanitor:Add(StopButtonObserver, true);
-	ControllerJanitor:Add(StopRotateObserver, true);
-
-	BindCurrencyHUD();
-	BindNetworkCallbacks();
-end
-
-function InterfaceController.EnsureWindow(Title: string): (any?)
-	if not MainCenter or not ActiveWindowManager then
-		return nil;
-	end
-
-	local ExistingHandle = ActiveWindowManager:GetWindow(Title);
-
-	if ExistingHandle then
-		return ExistingHandle;
-	end
-
-	local PopUpTemplate = FindInterfaceElement('PopUp') or Library.Instance('PopUp', nil, nil);
-	local NewPopUp: GuiObject;
-
-	if PopUpTemplate and PopUpTemplate:IsA('GuiObject') then
-		NewPopUp = PopUpTemplate:Clone();
-		NewPopUp.Name = Title;
-
-		local ContentContainer = NewPopUp:FindFirstChild('Content');
-		local StaticFrame = ContentContainer and ContentContainer:FindFirstChild('Static') or nil;
-		local TitleLabel = StaticFrame and StaticFrame:FindFirstChild('Title') or nil;
-
-		if TitleLabel and TitleLabel:IsA('TextLabel') then
-			TitleLabel.Text = Title;
+		if CloseButton and CloseButton:IsA('GuiButton') then
+			ActiveWindowManager:BindButton(CloseButton, 'Close', Title, nil);
 		end
-	else
-		NewPopUp = CreateFallbackPopUp(Title);
-	end
 
-	NewPopUp.Parent = MainCenter;
+		return Handle;
+	end,
 
-	local Handle = ActiveWindowManager:RegisterWindow(NewPopUp, {
-		Draggable          = true,
-		Resizable          = true,
-		DoubleClickRestore = true,
-		ParallaxBackground = true,
-		ProximityPeek      = true,
-		StartOpen          = false,
-	});
-
-	local CloseButton = NewPopUp:FindFirstChild('Close', true);
-
-	if CloseButton and CloseButton:IsA('GuiButton') then
-		ActiveWindowManager:BindButton(CloseButton, 'Close', Title, nil);
-	end
-
-	return Handle;
-end
-
-function InterfaceController.GetWindowManager(): (any?)
-	return ActiveWindowManager;
-end
+	GetWindowManager = function(): (any?)
+		return ActiveWindowManager;
+	end,
+});
 
 
 

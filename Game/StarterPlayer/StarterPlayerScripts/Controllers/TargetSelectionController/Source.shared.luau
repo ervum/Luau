@@ -1,17 +1,11 @@
 --!strict
 
----> Enemy click/tap targeting using InputManager, SpatialCaster.CastMouse, Observer-cached targets, and leak-free Janitor visuals.
-
-local TargetSelectionController = {
-	Name     = 'TargetSelectionController',
-	Priority = 40,
-};
-
-
+---> Constructor.Controller for enemy click/tap targeting using InputManager, SpatialCaster.CastMouse, Observer-cached targets, and leak-free Janitor visuals.
 
 local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
+local Constructor = Library.Module.Constructor;
 local Services = Library.Module.Services;
 local InputManager = Library.Module.InputManager;
 local SpatialCaster = Library.Module.SpatialCaster;
@@ -25,7 +19,6 @@ local TweenService = Services.TweenService;
 local MaximumSelectDistance: number = 500.0;
 
 local TrackedEnemies: { Instance } = { };
-local ControllerJanitor: any = nil;
 local ActiveSelectionJanitor: any = nil;
 local ActiveSelectionRing: BasePart? = nil;
 
@@ -44,7 +37,7 @@ end
 local function SelectEnemy(EnemyInstance: Instance): ()
 	local TargetPart = ResolveTargetPart(EnemyInstance);
 
-	if not TargetPart then return end
+	if not TargetPart or not ActiveSelectionJanitor then return end
 
 	local SelectionTemplate = Library.Instance('Selection Aura', nil, nil);
 	local StatusTemplate = Library.Instance('Status', nil, nil);
@@ -85,7 +78,10 @@ local function SelectEnemy(EnemyInstance: Instance): ()
 	ActiveSelectionJanitor:Add(NewSelection, 'Destroy');
 	ActiveSelectionJanitor:Add(NewStatus, 'Destroy');
 	ActiveSelectionJanitor:Add(EnemyInstance.Destroying:Once(function(): ()
-		ActiveSelectionJanitor:Cleanup();
+		if ActiveSelectionJanitor then
+			ActiveSelectionJanitor:Cleanup();
+		end
+
 		ActiveSelectionRing = nil;
 	end), 'Disconnect');
 
@@ -117,7 +113,7 @@ local function SelectEnemy(EnemyInstance: Instance): ()
 		ActiveSelectionRing = SelectionRing;
 
 		local SpinDelayThread: thread = task.delay(5.0, function(): ()
-			if not SelectionRing.Parent then return end
+			if not SelectionRing.Parent or not ActiveSelectionJanitor then return end
 
 			local BaseOrientation: Vector3 = SelectionRing.Orientation;
 			local EndOrientation: Vector3 = Vector3.new(BaseOrientation.X, (BaseOrientation.Y + 360.0), BaseOrientation.Z);
@@ -137,58 +133,66 @@ end
 
 
 
-function TargetSelectionController.Initialize(): ()
-	ControllerJanitor = Janitor.New();
-	ActiveSelectionJanitor = Janitor.New();
-	ControllerJanitor:Add(ActiveSelectionJanitor, 'Destroy');
-end
+local TargetSelectionController = Constructor.Controller({
+	Name     = 'TargetSelectionController',
+	Priority = 40,
 
-function TargetSelectionController.Start(): ()
-	local StopEnemyObserver = Observer.ObserveTag('Enemy', function(EnemyInstance: Instance): (() -> ())
-		table.insert(TrackedEnemies, EnemyInstance);
+	Initialize = function(self: any): ()
+		ActiveSelectionJanitor = Janitor.New();
+		self._Janitor:Add(ActiveSelectionJanitor, 'Destroy');
+	end,
 
-		return function(): ()
-			local FoundIndex: number? = table.find(TrackedEnemies, EnemyInstance);
+	Start = function(self: any): ()
+		self._Janitor:Add(Observer.ObserveTag('Enemy', function(EnemyInstance: Instance): (() -> ())
+			table.insert(TrackedEnemies, EnemyInstance);
 
-			if FoundIndex then
-				table.remove(TrackedEnemies, FoundIndex);
+			return function(): ()
+				local FoundIndex: number? = table.find(TrackedEnemies, EnemyInstance);
+
+				if FoundIndex then
+					table.remove(TrackedEnemies, FoundIndex);
+				end
+			end;
+		end), true);
+
+		local SelectAction = InputManager.BindAction('SelectEnemy', {
+			Inputs = {
+				Enum.UserInputType.MouseButton1,
+				Enum.UserInputType.Touch,
+			},
+		});
+
+		self._Janitor:Add(SelectAction, 'Destroy');
+
+		self._Janitor:Add(SelectAction.Began:Connect(function(): ()
+			if (#TrackedEnemies == 0) then return end
+
+			local DidHit: boolean, CastResult: RaycastResult? = SpatialCaster.CastMouse(MaximumSelectDistance, {
+				FilterInstances = TrackedEnemies,
+				FilterType      = Enum.RaycastFilterType.Include,
+				CollisionGroup  = 'Enemies',
+			}, nil);
+
+			if not DidHit or not CastResult then return end
+
+			local HitInstance: Instance = CastResult.Instance;
+
+			for _: number, TrackedEnemy in TrackedEnemies do
+				if (HitInstance == TrackedEnemy) or HitInstance:IsDescendantOf(TrackedEnemy) then
+					SelectEnemy(TrackedEnemy);
+
+					break;
+				end
 			end
-		end;
-	end);
+		end), 'Disconnect');
+	end,
 
-	ControllerJanitor:Add(StopEnemyObserver, true);
-
-	local SelectAction = InputManager.BindAction('SelectEnemy', {
-		Inputs = {
-			Enum.UserInputType.MouseButton1,
-			Enum.UserInputType.Touch,
-		},
-	});
-
-	ControllerJanitor:Add(SelectAction, 'Destroy');
-
-	ControllerJanitor:Add(SelectAction.Began:Connect(function(): ()
-		if (#TrackedEnemies == 0) then return end
-
-		local DidHit: boolean, CastResult: RaycastResult? = SpatialCaster.CastMouse(MaximumSelectDistance, {
-			FilterInstances = TrackedEnemies,
-			FilterType      = Enum.RaycastFilterType.Include,
-			CollisionGroup  = 'Enemies',
-		}, nil);
-
-		if not DidHit or not CastResult then return end
-
-		local HitInstance: Instance = CastResult.Instance;
-
-		for _: number, TrackedEnemy in TrackedEnemies do
-			if (HitInstance == TrackedEnemy) or HitInstance:IsDescendantOf(TrackedEnemy) then
-				SelectEnemy(TrackedEnemy);
-
-				break;
-			end
-		end
-	end), 'Disconnect');
-end
+	Shutdown = function(_self: any): ()
+		table.clear(TrackedEnemies);
+		ActiveSelectionRing = nil;
+		ActiveSelectionJanitor = nil;
+	end,
+});
 
 
 

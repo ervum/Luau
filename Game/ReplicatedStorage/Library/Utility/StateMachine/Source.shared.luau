@@ -23,8 +23,8 @@ export type StateMachineObject<ContextType> = {
 	CanTransition: ((self: StateMachineObject<ContextType>, TargetState: string, Payload: any?) -> (boolean)),
 	Transition:    ((self: StateMachineObject<ContextType>, TargetState: string, Payload: any?) -> (boolean)),
 	Update:        ((self: StateMachineObject<ContextType>, DeltaTime: number) -> ()),
-	StartUpdating: ((self: StateMachineObject<ContextType>, SignalType: string?, IntervalSeconds: number?) -> ()),
-	StopUpdating:  ((self: StateMachineObject<ContextType>) -> ()),
+	StartUpdating: ((self: StateMachineObject<ContextType>, SignalType: string?, IntervalSeconds: number?) -> (StateMachineObject<ContextType>)),
+	StopUpdating:  ((self: StateMachineObject<ContextType>) -> (StateMachineObject<ContextType>)),
 	Destroy:       ((self: StateMachineObject<ContextType>) -> ()),
 };
 
@@ -175,8 +175,10 @@ function StateMachine:Update(DeltaTime: number): ()
 	end
 end
 
-function StateMachine:StartUpdating(SignalType: string?, IntervalSeconds: number?): ()
-	if self._Destroyed then return end
+function StateMachine:StartUpdating(SignalType: string?, IntervalSeconds: number?): (any)
+	if self._Destroyed then
+		return self;
+	end
 
 	local Handle = Pulse.Start({
 		Method = function(DeltaTime: number): ()
@@ -188,10 +190,14 @@ function StateMachine:StartUpdating(SignalType: string?, IntervalSeconds: number
 	});
 
 	self._Janitor:Add(Handle, 'Stop', 'UpdatePulse');
+
+	return self;
 end
 
-function StateMachine:StopUpdating(): ()
+function StateMachine:StopUpdating(): (any)
 	self._Janitor:Remove('UpdatePulse');
+
+	return self;
 end
 
 function StateMachine:Destroy(): ()

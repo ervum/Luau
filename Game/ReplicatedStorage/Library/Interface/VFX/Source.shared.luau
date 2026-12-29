@@ -1,6 +1,6 @@
 --!strict
 
----> Promise-backed camera/instance Shake and Bezier Cutscene controller using Pulse, Mathematics, Mathematics, Janitor, and Blunderer.
+---> Promise-backed camera/instance Shake and Bezier Cutscene controller using Pulse, Mathematics, Janitor, and Blunderer.
 
 local VFX = { };
 
@@ -34,6 +34,20 @@ local Mathematics = Library.Module.Mathematics;
 local Pulse = Library.Module.Pulse;
 local Blunderer = Library.Module.Blunderer;
 local Ensurer = Library.Module.Ensurer;
+
+type PromiserObject = {
+	AndThen:     ((self: PromiserObject, OnResolve: (( ... any) -> ( ... any))?, OnReject: (( ... any) -> ( ... any))?) -> (PromiserObject)),
+	Then:        ((self: PromiserObject, OnResolve: (( ... any) -> ( ... any))?, OnReject: (( ... any) -> ( ... any))?) -> (PromiserObject)),
+	Tap:         ((self: PromiserObject, OnResolve: (( ... any) -> ())) -> (PromiserObject)),
+	Catch:       ((self: PromiserObject, OnReject: (( ... any) -> ( ... any))) -> (PromiserObject)),
+	Finally:     ((self: PromiserObject, OnFinally: ((string) -> ( ... any))) -> (PromiserObject)),
+	Timeout:     ((self: PromiserObject, Seconds: number, RejectionValue: any?) -> (PromiserObject)),
+	Await:       ((self: PromiserObject) -> (boolean, ... any)),
+	AwaitStatus: ((self: PromiserObject) -> (string, ... any)),
+	Expect:      ((self: PromiserObject) -> ( ... any)),
+	Cancel:      ((self: PromiserObject) -> ()),
+	GetStatus:   ((self: PromiserObject) -> (string)),
+};
 
 local TweenService = Services.TS;
 local Workspace = Services.WS;
@@ -115,7 +129,7 @@ function VFX.Shake(
 	ResetAfter:     boolean?,
 	TargetInstance: Instance?,
 	PropertyName:   string?
-): (any)
+): (PromiserObject)
 	Ensurer.Rules({
 		{ Duration, 'number' },
 		{ Intensity, 'number?' },
@@ -204,7 +218,7 @@ function VFX.Shake(
 	end);
 end
 
-function VFX.Cutscene(Options: CutsceneOptions): (any)
+function VFX.Cutscene(Options: CutsceneOptions): (PromiserObject)
 	Ensurer.Rules({
 		{ Options, 'table' },
 		{ Options.Waypoints, 'table' },

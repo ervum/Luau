@@ -1,6 +1,6 @@
 --!strict
 
----> Single server entry point registering Blink security middleware and booting all Services via Bootstrapper.
+---> Single server entry point registering Blink security middleware and booting all Constructor.Service modules via chainable Bootstrapper.Start().
 
 local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local ServerScriptService = game:GetService('ServerScriptService');
@@ -48,6 +48,8 @@ Bootstrapper.RegisterList({
 	WorldLoaderService,
 	EnemySpawnerService,
 	ZoneUnlockService,
-});
-
-Bootstrapper.Boot();
+})
+	:Start()
+	:Catch(function(ErrorReason: any): ()
+		Logger.Warn(`Server bootstrap encountered an error: {tostring(ErrorReason)}`, 'ServerBootstrap');
+	end);

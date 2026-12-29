@@ -1,13 +1,6 @@
 --!strict
 
----> Initializes world colour variations, tagged SurfaceGui/ScrollingFrame templates, and the Lighting day/night cycle.
-
-local WorldLoaderService = {
-	Name     = 'WorldLoaderService',
-	Priority = 10,
-};
-
-
+---> Constructor.Service initializing world colour variations, tagged SurfaceGui/ScrollingFrame templates, and the Lighting day/night cycle.
 
 export type ZoneInformationEntry = {
 	Name:  string,
@@ -28,6 +21,7 @@ export type RarityInformationEntry = {
 local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
+local Constructor = Library.Module.Constructor;
 local Services = Library.Module.Services;
 local DayCycleService = Library.Module.DayCycleService;
 local Observer = Library.Module.Observer;
@@ -57,8 +51,6 @@ local ColourVariatingGroups: { [string]: { { string } } } = {
 };
 
 local ActiveDayCycle: any = nil;
-local StopColourObserver: (() -> ())? = nil;
-local StopUIObserver: (() -> ())? = nil;
 
 
 
@@ -201,31 +193,41 @@ local InterfaceHandlers: { [string]: ((Instance) -> ()) } = {
 
 
 
-function WorldLoaderService.Initialize(): ()
-	ActiveDayCycle = DayCycleService.New({
-		StepIntervalSeconds  = 1.0,
-		InGameSecondsPerStep = 48.0,
-	});
-end
+local WorldLoaderService = Constructor.Service({
+	Name     = 'WorldLoaderService',
+	Priority = 10,
 
-function WorldLoaderService.Start(): ()
-	if ActiveDayCycle then
-		ActiveDayCycle:Start();
-	end
+	Initialize = function(self: any): ()
+		ActiveDayCycle = DayCycleService.New({
+			StepIntervalSeconds  = 1.0,
+			InGameSecondsPerStep = 48.0,
+		});
+		self._Janitor:Add(ActiveDayCycle, 'Destroy');
+	end,
 
-	StopColourObserver = Observer.ObserveTag('ColourVariating', function(TaggedInstance: Instance): ()
-		ApplyColourVariation(TaggedInstance);
-	end);
-
-	StopUIObserver = Observer.ObserveTag('UIModifiable', function(TaggedInstance: Instance): ()
-		local HandlerIdentifier: any = TaggedInstance:GetAttribute('ID');
-		local Handler = (typeof(HandlerIdentifier) == 'string') and InterfaceHandlers[HandlerIdentifier] or nil;
-
-		if Handler then
-			Handler(TaggedInstance);
+	Start = function(self: any): ()
+		if ActiveDayCycle then
+			ActiveDayCycle:Start();
 		end
-	end, { Workspace, StarterGui });
-end
+
+		self._Janitor:Add(Observer.ObserveTag('ColourVariating', function(TaggedInstance: Instance): ()
+			ApplyColourVariation(TaggedInstance);
+		end), true);
+
+		self._Janitor:Add(Observer.ObserveTag('UIModifiable', function(TaggedInstance: Instance): ()
+			local HandlerIdentifier: any = TaggedInstance:GetAttribute('ID');
+			local Handler = (typeof(HandlerIdentifier) == 'string') and InterfaceHandlers[HandlerIdentifier] or nil;
+
+			if Handler then
+				Handler(TaggedInstance);
+			end
+		end, { Workspace, StarterGui }), true);
+	end,
+
+	Shutdown = function(_self: any): ()
+		ActiveDayCycle = nil;
+	end,
+});
 
 
 

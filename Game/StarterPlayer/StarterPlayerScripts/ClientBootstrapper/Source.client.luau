@@ -1,12 +1,13 @@
 --!strict
 
----> Single client entry point registering and booting all client Controllers via Bootstrapper.
+---> Single client entry point registering and booting all Constructor.Controller modules via chainable Bootstrapper.Start().
 
 local Players = game:GetService('Players');
 local ReplicatedStorage = game:GetService('ReplicatedStorage');
 
 local Library = require(ReplicatedStorage.Library);
 local Bootstrapper = Library.Module.Bootstrapper;
+local Logger = Library.Module.Logger;
 
 local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait();
 local PlayerScripts = LocalPlayer:WaitForChild('PlayerScripts');
@@ -32,6 +33,8 @@ Bootstrapper.RegisterList({
 	SprintController,
 	OverheadController,
 	WorldVisualController,
-});
-
-Bootstrapper.Boot();
+})
+	:Start()
+	:Catch(function(ErrorReason: any): ()
+		Logger.Warn(`Client bootstrap encountered an error: {tostring(ErrorReason)}`, 'ClientBootstrap');
+	end);

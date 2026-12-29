@@ -86,7 +86,10 @@ function SoundManager.GetBus(Bus: BusName): (SoundGroup)
 	return BusGroups[Bus] or BusGroups.Master;
 end
 
-function SoundManager.SetBusVolume(Bus: BusName, Volume: number): ()
+function SoundManager.SetBusVolume(FirstArg: any, SecondArg: any, ThirdArg: any?): (any)
+	local Bus: BusName = if (FirstArg == SoundManager) then SecondArg else FirstArg;
+	local Volume: number = if (FirstArg == SoundManager) then ThirdArg else SecondArg;
+
 	Ensurer.Rules({
 		{ Bus, 'string' },
 		{ Volume, 'number' },
@@ -97,9 +100,14 @@ function SoundManager.SetBusVolume(Bus: BusName, Volume: number): ()
 
 	BusSavedVolumes[Bus] = ClampedVolume;
 	Group.Volume = ClampedVolume;
+
+	return SoundManager;
 end
 
-function SoundManager.SetBusMuted(Bus: BusName, IsMuted: boolean): ()
+function SoundManager.SetBusMuted(FirstArg: any, SecondArg: any, ThirdArg: any?): (any)
+	local Bus: BusName = if (FirstArg == SoundManager) then SecondArg else FirstArg;
+	local IsMuted: boolean = if (FirstArg == SoundManager) then ThirdArg else SecondArg;
+
 	Ensurer.Rules({
 		{ Bus, 'string' },
 		{ IsMuted, 'boolean' },
@@ -107,6 +115,8 @@ function SoundManager.SetBusMuted(Bus: BusName, IsMuted: boolean): ()
 
 	local Group = SoundManager.GetBus(Bus);
 	Group.Volume = IsMuted and 0.0 or (BusSavedVolumes[Bus] or 1.0);
+
+	return SoundManager;
 end
 
 function SoundManager.PlayOneShot(SoundSource: (string | Sound), Options: OneShotOptions?): (Sound)

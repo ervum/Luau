@@ -1,13 +1,16 @@
 --!strict
 
----> Client-side ambient world visuals: River/Moved tweens, IdleAnimated NPC animations, and optional WindLines trails.
+---> Constructor.Controller for client-side ambient world visuals: River/Moved tweens, IdleAnimated NPC animations, and optional WindLines trails.
 
-local WorldVisualController = {
-	Name     = 'WorldVisualController',
-	Priority = 15,
-};
+local ReplicatedStorage = game:GetService('ReplicatedStorage');
+local Library = require(ReplicatedStorage.Library);
 
-
+local Constructor = Library.Module.Constructor;
+local Services = Library.Module.Services;
+local Observer = Library.Module.Observer;
+local Pulse = Library.Module.Pulse;
+local Cacher = Library.Module.Cacher;
+local Mathematics = Library.Module.Mathematics;
 
 type WindLineEntry = {
 	AttachmentZero: Attachment,
@@ -21,22 +24,10 @@ type WindLineEntry = {
 	Seed:           number,
 };
 
-
-
-local ReplicatedStorage = game:GetService('ReplicatedStorage');
-local Library = require(ReplicatedStorage.Library);
-
-local Services = Library.Module.Services;
-local Observer = Library.Module.Observer;
-local Pulse = Library.Module.Pulse;
-local Cacher = Library.Module.Cacher;
-local Mathematics = Library.Module.Mathematics;
-local Janitor = Library.Module.Janitor;
-
 local TweenService = Services.TweenService;
 local Workspace = Services.Workspace;
 
-local EnableWindLines: boolean = false; ---> Matches disabled Wind_ LocalScript; flip to true to enable ambient wind trails.
+local EnableWindLines: boolean = false; ---> Flip to true to enable ambient wind trails.
 local WindVerticalOffset: Vector3 = Vector3.new(0.0, 0.1, 0.0);
 local WindWidthSequence: NumberSequence = NumberSequence.new({
 	NumberSequenceKeypoint.new(0.0, 0.3),
@@ -45,8 +36,6 @@ local WindWidthSequence: NumberSequence = NumberSequence.new({
 	NumberSequenceKeypoint.new(1.0, 0.3),
 });
 local WindTransparencySequence: NumberSequence = NumberSequence.new(0.7);
-
-local ControllerJanitor: any = nil;
 
 
 
@@ -302,37 +291,34 @@ end
 
 
 
-function WorldVisualController.Initialize(): ()
-	ControllerJanitor = Janitor.New();
-end
+local WorldVisualController = Constructor.Controller({
+	Name     = 'WorldVisualController',
+	Priority = 15,
 
-function WorldVisualController.Start(): ()
-	local StopRiverObserver = Observer.ObserveTag('River', function(TaggedInstance: Instance): ((() -> ())?)
-		if not TaggedInstance:IsA('BasePart') then
-			return nil;
+	Start = function(self: any): ()
+		self._Janitor:Add(Observer.ObserveTag('River', function(TaggedInstance: Instance): ((() -> ())?)
+			if not TaggedInstance:IsA('BasePart') then
+				return nil;
+			end
+
+			return AnimateRiver(TaggedInstance);
+		end), true);
+
+		self._Janitor:Add(Observer.ObserveTag('Moved', function(TaggedInstance: Instance): ((() -> ())?)
+			if not TaggedInstance:IsA('BasePart') then
+				return nil;
+			end
+
+			return AnimateFloatingObject(TaggedInstance);
+		end), true);
+
+		self._Janitor:Add(Observer.ObserveTag('IdleAnimated', PlayIdleAnimation), true);
+
+		if EnableWindLines then
+			self._Janitor:Add(StartWindLines(), true);
 		end
-
-		return AnimateRiver(TaggedInstance);
-	end);
-
-	local StopMovedObserver = Observer.ObserveTag('Moved', function(TaggedInstance: Instance): ((() -> ())?)
-		if not TaggedInstance:IsA('BasePart') then
-			return nil;
-		end
-
-		return AnimateFloatingObject(TaggedInstance);
-	end);
-
-	local StopIdleObserver = Observer.ObserveTag('IdleAnimated', PlayIdleAnimation);
-
-	ControllerJanitor:Add(StopRiverObserver, true);
-	ControllerJanitor:Add(StopMovedObserver, true);
-	ControllerJanitor:Add(StopIdleObserver, true);
-
-	if EnableWindLines then
-		ControllerJanitor:Add(StartWindLines(), true);
-	end
-end
+	end,
+});
 
 
 

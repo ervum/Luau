@@ -25,6 +25,7 @@ local Observer = Library.Module.Observer;
 local Pulse = Library.Module.Pulse;
 local Janitor = Library.Module.Janitor;
 local Signal = Library.Module.Signal;
+local Promiser = Library.Module.Promiser;
 local Ensurer = Library.Module.Ensurer;
 
 local RunService = Services.RunService;
@@ -192,8 +193,8 @@ function Replicator.GetStore(ChannelName: string): (any?)
 	return Record and Record.Store or nil;
 end
 
-function Replicator.WaitForStore(ChannelName: string, TimeoutSeconds: number?): (any?)
-	Ensurer.Assert(RunService:IsClient(), 'Replicator.WaitForStore() may only be called on the client.');
+function Replicator.WaitForStoreAsync(ChannelName: string, TimeoutSeconds: number?): (any)
+	Ensurer.Assert(RunService:IsClient(), 'Replicator.WaitForStoreAsync() may only be called on the client.');
 	Ensurer.Rules({
 		{ ChannelName, 'string' },
 		{ TimeoutSeconds, 'number?' },
@@ -202,14 +203,27 @@ function Replicator.WaitForStore(ChannelName: string, TimeoutSeconds: number?): 
 	EnsureClientListener();
 
 	if ClientStores[ChannelName] then
-		return ClientStores[ChannelName];
+		return Promiser.Resolve(ClientStores[ChannelName]);
 	end
 
 	local Timeout: number = TimeoutSeconds or 15.0;
-	local Deadline: number = (os.clock() + Timeout);
 
-	while not ClientStores[ChannelName] and (os.clock() < Deadline) do
-		task.wait(0.05);
+	return Promiser.FromEvent(
+		ClientStoreReady,
+		function(ReadyChannel: string): (boolean)
+			return (ReadyChannel == ChannelName);
+		end,
+		Timeout
+	):Then(function(_ReadyChannel: string, CreatedStore: any): (any)
+		return CreatedStore;
+	end);
+end
+
+function Replicator.WaitForStore(ChannelName: string, TimeoutSeconds: number?): (any?)
+	local Success: boolean, LoadedStore: any = Replicator.WaitForStoreAsync(ChannelName, TimeoutSeconds):Await();
+
+	if Success then
+		return LoadedStore;
 	end
 
 	return ClientStores[ChannelName];

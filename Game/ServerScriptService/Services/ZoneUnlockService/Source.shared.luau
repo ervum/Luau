@@ -1,14 +1,6 @@
 --!strict
 
----> Server-authoritative zone gate unlock service supporting both Blink 3D Gate SurfaceGui buttons and ProximityPrompt Zone Unlocker triggers.
-
-local ZoneUnlockService = {
-	Name         = 'ZoneUnlockService',
-	Priority     = 30,
-	ZoneUnlocked = nil :: any,
-};
-
-
+---> Constructor.Service for server-authoritative zone gate unlocking supporting both declarative Blink 3D Gate SurfaceGui buttons and ProximityPrompt Zone Unlocker triggers.
 
 local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local ServerScriptService = game:GetService('ServerScriptService');
@@ -16,11 +8,9 @@ local ServerScriptService = game:GetService('ServerScriptService');
 local Library = require(ReplicatedStorage.Library);
 local DataService = require(ServerScriptService:WaitForChild('Services'):WaitForChild('DataService'));
 
+local Constructor = Library.Module.Constructor;
 local Services = Library.Module.Services;
-local Blink = Library.Module.Blink;
 local Debouncer = Library.Module.Debouncer;
-local Signal = Library.Module.Signal;
-local Janitor = Library.Module.Janitor;
 local Mathematics = Library.Module.Mathematics;
 local Logger = Library.Module.Logger;
 
@@ -32,14 +22,12 @@ local UnlockCooldownSeconds: number = 0.5;
 local MaximumPromptDistanceBuffer: number = 12.0;
 
 local CurrencyStorePaths: { [string]: { Path: string, DisplayName: string } } = {
-	Coins           = { Path = 'Inventory.Currencies.Gold Coins',    DisplayName = 'Gold Coins'    },
-	['Gold Coins']  = { Path = 'Inventory.Currencies.Gold Coins',    DisplayName = 'Gold Coins'    },
+	Coins             = { Path = 'Inventory.Currencies.Gold Coins',    DisplayName = 'Gold Coins'    },
+	['Gold Coins']    = { Path = 'Inventory.Currencies.Gold Coins',    DisplayName = 'Gold Coins'    },
 	['Diamond Coins'] = { Path = 'Inventory.Currencies.Diamond Coins', DisplayName = 'Diamond Coins' },
 };
 
-local ServiceJanitor: any = nil;
 local UnlockDebounce: any = nil;
-local UnlockZoneEndpoint: any = nil;
 
 
 
@@ -118,113 +106,119 @@ end
 
 
 
-function ZoneUnlockService.TryUnlockZone(RequestingPlayer: Player, RequestedZoneIndex: number?): (boolean, string)
-	if not UnlockDebounce or not UnlockDebounce:Try(RequestingPlayer.UserId) then
-		return false, 'Cooldown';
-	end
+local ZoneUnlockService: any;
 
-	local Store = DataService.GetStore(RequestingPlayer);
+ZoneUnlockService = Constructor.Service({
+	Name        = 'ZoneUnlockService',
+	Priority    = 30,
+	AutoSignals = { 'ZoneUnlocked' },
 
-	if not Store then
-		return false, 'ProfileUnavailable';
-	end
+	Client = {
+		UnlockZone = {
+			Name             = 'UnlockZone',
+			Schema           = { 'UInt16' },
+			RateLimitSeconds = UnlockCooldownSeconds,
+		},
+	},
 
-	local CurrentZone: number = tonumber(Store:Get('Statistics.Zone')) or 0;
-	local TargetZoneIndex: number = (RequestedZoneIndex ~= nil)
-		and math.floor(RequestedZoneIndex)
-		or (CurrentZone + 1);
+	Initialize = function(_self: any): ()
+		UnlockDebounce = Debouncer.New();
+	end,
 
-	if (TargetZoneIndex <= CurrentZone) then
+	Start = function(self: any): ()
+		local UnlockZoneEndpoint = self.Client.UnlockZone;
+
 		if UnlockZoneEndpoint then
-			UnlockZoneEndpoint:FireClient(RequestingPlayer, CurrentZone, true);
+			self._Janitor:Add(UnlockZoneEndpoint:OnServerEvent(function(Sender: Player, TargetZoneIndex: number): ()
+				ZoneUnlockService.TryUnlockZone(Sender, TargetZoneIndex);
+			end), 'Disconnect');
 		end
 
-		return true, 'AlreadyUnlocked';
-	end
+		self._Janitor:Add(ProximityPromptService.PromptTriggered:Connect(function(Prompt: ProximityPrompt, TriggeredPlayer: Player): ()
+			if (Prompt.Name ~= 'Zone Unlocker') then return end
+			if not IsWithinPromptDistance(TriggeredPlayer, Prompt) then return end
 
-	if (TargetZoneIndex ~= (CurrentZone + 1)) then
-		NotifyPlayer(RequestingPlayer, 'Zone Locked', 'Unlock the previous zone first.');
+			local ExplicitZone: number? = tonumber(Prompt:GetAttribute('ZoneIndex'));
+			ZoneUnlockService.TryUnlockZone(TriggeredPlayer, ExplicitZone);
+		end), 'Disconnect');
+	end,
 
-		return false, 'PreviousZoneLocked';
-	end
+	Shutdown = function(_self: any): ()
+		if UnlockDebounce then
+			UnlockDebounce:Clear();
+			UnlockDebounce = nil;
+		end
+	end,
 
-	local TargetZone = FindZoneMetadata(TargetZoneIndex);
+	TryUnlockZone = function(RequestingPlayer: Player, RequestedZoneIndex: number?): (boolean, string)
+		if not UnlockDebounce or UnlockDebounce:Check(tostring(RequestingPlayer.UserId), UnlockCooldownSeconds) then
+			return false, 'Cooldown';
+		end
 
-	if not TargetZone then
-		NotifyPlayer(RequestingPlayer, 'Coming Soon...', 'There are no further zones available to unlock yet.');
+		local Store = DataService.GetStore(RequestingPlayer);
 
-		return false, 'ZoneNotFound';
-	end
+		if not Store then
+			return false, 'ProfileUnavailable';
+		end
 
-	local Price: number = math.max(0, tonumber(TargetZone.Price) or 0);
-	local CurrencyKey: string = tostring(TargetZone.Currency or 'Coins');
-	local CurrencyInfo = CurrencyStorePaths[CurrencyKey] or CurrencyStorePaths.Coins;
-	local CurrentBalance: number = tonumber(Store:Get(CurrencyInfo.Path)) or 0;
+		local UnlockZoneEndpoint = ZoneUnlockService.Client.UnlockZone;
+		local CurrentZone: number = tonumber(Store:Get('Statistics.Zone')) or 0;
+		local TargetZoneIndex: number = (RequestedZoneIndex ~= nil)
+			and math.floor(RequestedZoneIndex)
+			or (CurrentZone + 1);
 
-	if (CurrentBalance < Price) then
-		local MissingAmount: number = (Price - CurrentBalance);
-		NotifyPlayer(
-			RequestingPlayer,
-			'Insufficient Funds',
-			`You need {Mathematics.Abbreviate(MissingAmount, 1)} more {CurrencyInfo.DisplayName} to unlock {TargetZone.Name}.`
-		);
+		if (TargetZoneIndex <= CurrentZone) then
+			if UnlockZoneEndpoint then
+				UnlockZoneEndpoint:FireClient(RequestingPlayer, CurrentZone, true);
+			end
 
-		return false, 'InsufficientFunds';
-	end
+			return true, 'AlreadyUnlocked';
+		end
 
-	Store:Set(CurrencyInfo.Path, (CurrentBalance - Price));
-	Store:Set('Statistics.Zone', TargetZoneIndex);
+		if (TargetZoneIndex ~= (CurrentZone + 1)) then
+			NotifyPlayer(RequestingPlayer, 'Zone Locked', 'Unlock the previous zone first.');
 
-	if UnlockZoneEndpoint then
-		UnlockZoneEndpoint:FireClient(RequestingPlayer, TargetZoneIndex, true);
-	end
+			return false, 'PreviousZoneLocked';
+		end
 
-	NotifyPlayer(RequestingPlayer, 'Zone Unlocked!', `Welcome to {TargetZone.Name}!`);
-	ZoneUnlockService.ZoneUnlocked:Fire(RequestingPlayer, TargetZoneIndex, TargetZone.Name);
-	Logger.Print(`{RequestingPlayer.Name} unlocked zone {TargetZoneIndex} ({TargetZone.Name}) for {Price} {CurrencyInfo.DisplayName}.`, 'ZoneUnlockService');
+		local TargetZone = FindZoneMetadata(TargetZoneIndex);
 
-	return true, 'Unlocked';
-end
+		if not TargetZone then
+			NotifyPlayer(RequestingPlayer, 'Coming Soon...', 'There are no further zones available to unlock yet.');
 
-function ZoneUnlockService.Initialize(): ()
-	ServiceJanitor = Janitor.New();
-	UnlockDebounce = Debouncer.New(UnlockCooldownSeconds);
-	ZoneUnlockService.ZoneUnlocked = Signal.New();
+			return false, 'ZoneNotFound';
+		end
 
-	ServiceJanitor:Add(ZoneUnlockService.ZoneUnlocked, 'Destroy');
+		local Price: number = math.max(0, tonumber(TargetZone.Price) or 0);
+		local CurrencyKey: string = tostring(TargetZone.Currency or 'Coins');
+		local CurrencyInfo = CurrencyStorePaths[CurrencyKey] or CurrencyStorePaths.Coins;
+		local CurrentBalance: number = tonumber(Store:Get(CurrencyInfo.Path)) or 0;
 
-	UnlockZoneEndpoint = Blink.Define({
-		Name             = 'UnlockZone',
-		Schema           = { 'UInt16' },
-		RateLimitSeconds = UnlockCooldownSeconds,
-	});
-end
+		if (CurrentBalance < Price) then
+			local MissingAmount: number = (Price - CurrentBalance);
+			NotifyPlayer(
+				RequestingPlayer,
+				'Insufficient Funds',
+				`You need {Mathematics.Abbreviate(MissingAmount, 1)} more {CurrencyInfo.DisplayName} to unlock {TargetZone.Name}.`
+			);
 
-function ZoneUnlockService.Start(): ()
-	if UnlockZoneEndpoint then
-		local Connection = UnlockZoneEndpoint:OnServerEvent(function(Sender: Player, TargetZoneIndex: number): ()
-			ZoneUnlockService.TryUnlockZone(Sender, TargetZoneIndex);
-		end);
-		ServiceJanitor:Add(Connection, 'Disconnect');
-	end
+			return false, 'InsufficientFunds';
+		end
 
-	local PromptConnection = ProximityPromptService.PromptTriggered:Connect(function(Prompt: ProximityPrompt, TriggeredPlayer: Player): ()
-		if (Prompt.Name ~= 'Zone Unlocker') then return end
-		if not IsWithinPromptDistance(TriggeredPlayer, Prompt) then return end
+		Store:Set(CurrencyInfo.Path, (CurrentBalance - Price));
+		Store:Set('Statistics.Zone', TargetZoneIndex);
 
-		local ExplicitZone: number? = tonumber(Prompt:GetAttribute('ZoneIndex'));
-		ZoneUnlockService.TryUnlockZone(TriggeredPlayer, ExplicitZone);
-	end);
+		if UnlockZoneEndpoint then
+			UnlockZoneEndpoint:FireClient(RequestingPlayer, TargetZoneIndex, true);
+		end
 
-	ServiceJanitor:Add(PromptConnection, 'Disconnect');
-end
+		NotifyPlayer(RequestingPlayer, 'Zone Unlocked!', `Welcome to {TargetZone.Name}!`);
+		ZoneUnlockService.ZoneUnlocked:Fire(RequestingPlayer, TargetZoneIndex, TargetZone.Name);
+		Logger.Print(`{RequestingPlayer.Name} unlocked zone {TargetZoneIndex} ({TargetZone.Name}) for {Price} {CurrencyInfo.DisplayName}.`, 'ZoneUnlockService');
 
-function ZoneUnlockService.Shutdown(): ()
-	if ServiceJanitor then
-		ServiceJanitor:Destroy();
-		ServiceJanitor = nil;
-	end
-end
+		return true, 'Unlocked';
+	end,
+});
 
 
 
