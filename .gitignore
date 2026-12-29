@@ -8,5 +8,7 @@ Thumbs.db
 sourcemap.json
 .vscode/
 .idea/
-Game/ServerStorage/Seemingly Useless Stuff/
-Game/ServerStorage/.build/
+docs/
+src/docs/
+**/ServerStorage/Seemingly Useless Stuff/
+**/ServerStorage/.build/

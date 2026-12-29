@@ -16,10 +16,13 @@ local DataService = require(ServicesFolder:WaitForChild('DataService'));
 local SoftShutdownRunner = require(ServicesFolder:WaitForChild('SoftShutdownRunner'));
 local SummonServerService = require(ServicesFolder:WaitForChild('SummonServerService'));
 local WorldLoaderService = require(ServicesFolder:WaitForChild('WorldLoaderService'));
+local EnemySpawnerService = require(ServicesFolder:WaitForChild('EnemySpawnerService'));
+local ZoneUnlockService = require(ServicesFolder:WaitForChild('ZoneUnlockService'));
 
 local ProfileRequiredEndpoints: { [string]: boolean } = {
 	SetDataFromClient = true,
 	Summon            = true,
+	UnlockZone        = true,
 };
 
 
@@ -43,6 +46,8 @@ Bootstrapper.RegisterList({
 	SoftShutdownRunner,
 	SummonServerService,
 	WorldLoaderService,
+	EnemySpawnerService,
+	ZoneUnlockService,
 });
 
 Bootstrapper.Boot();

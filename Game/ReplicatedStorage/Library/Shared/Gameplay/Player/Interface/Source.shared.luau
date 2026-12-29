@@ -2,6 +2,10 @@
 
 ---> Captures default PopUp window geometry and initial state flags for PlayerDefaults.
 
+local Interface: { [string]: InterfaceWindowEntry } = { };
+
+
+
 export type WindowStateEntry = {
 	Opened:            boolean,
 	Minimized:         boolean,
@@ -23,10 +27,12 @@ local Library = require(ReplicatedStorage.Library);
 
 local Table = Library.Module.Table;
 
-local Interface: { [string]: InterfaceWindowEntry } = { };
-
-local GUIFolder = ReplicatedStorage.Library:FindFirstChild('GUI');
-local PopUpsFolder = GUIFolder and GUIFolder:FindFirstChild('PopUps') or nil;
+local AssetFolder = ReplicatedStorage:FindFirstChild('Folder');
+local GUIFolder = ReplicatedStorage.Library:FindFirstChild('GUI')
+	or (AssetFolder and AssetFolder:FindFirstChild('GUI'))
+	or ReplicatedStorage:FindFirstChild('GUI');
+local PopUpsFolder = GUIFolder
+	and GUIFolder:FindFirstChild('PopUps') or nil;
 
 
 

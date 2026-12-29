@@ -121,7 +121,7 @@ function SoundManager.PlayOneShot(SoundSource: (string | Sound), Options: OneSho
 	local BaseSpeed: number = ResolvedOptions.PlaybackSpeed or SoundInstance.PlaybackSpeed;
 
 	if ResolvedOptions.PitchJitter and (ResolvedOptions.PitchJitter > 0.0) then
-		local Jitter: number = Mathematics.RandomFloatloat(-ResolvedOptions.PitchJitter, ResolvedOptions.PitchJitter);
+		local Jitter: number = Mathematics.RandomFloat(-ResolvedOptions.PitchJitter, ResolvedOptions.PitchJitter);
 		SoundInstance.PlaybackSpeed = math.max(0.1, (BaseSpeed + Jitter));
 	else
 		SoundInstance.PlaybackSpeed = BaseSpeed;
@@ -170,8 +170,14 @@ end
 function SoundManager.PlayMusic(SoundSource: (string | Sound), FadeDuration: number?, TargetVolume: number?): (Sound)
 	EnsureBusGroups();
 
-	local Duration: number = FadeDuration or 2.0;
+	local IncomingSoundId: string = (typeof(SoundSource) == 'Instance') and SoundSource.SoundId or SoundSource;
 
+	if ActiveMusicSound and ActiveMusicSound.Parent and (ActiveMusicSound.SoundId == IncomingSoundId) then
+		return ActiveMusicSound;
+	end
+
+	local Duration: number = FadeDuration or 2.0;
+	
 	if ActiveMusicTween then
 		ActiveMusicTween:Cancel();
 		ActiveMusicTween = nil;

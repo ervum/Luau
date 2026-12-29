@@ -1,9 +1,12 @@
 --!strict
 
----> Region-based item spawner with leak-free per-part Janitor cleanup, configurable rise/float/rotation tweens, Mathematics sampling, and Typewriter.Padded IDs.
+---> Generic region-based spawner combining grounded 5-point floor placement, Box/Cylinder/Ball containment, spacing avoidance, leak-free managed replenish pools, and optional rising/floating item tweens.
 
 local RegionSpawnerService = { };
 RegionSpawnerService.__index = RegionSpawnerService;
+
+local ManagedPoolClass = { };
+ManagedPoolClass.__index = ManagedPoolClass;
 
 
 
@@ -17,11 +20,52 @@ export type SpawnerConfiguration = {
 	RotateDuration: number?,
 };
 
-export type IngredientsSpawnerObject = {
-	ComputeSpawnCFrame: ((self: IngredientsSpawnerObject, RegionPart: BasePart, SpawnPart: BasePart) -> (CFrame)),
-	AnimateSpawnedPart: ((self: IngredientsSpawnerObject, TargetPart: BasePart) -> ()),
-	PopulateRegion:     ((self: IngredientsSpawnerObject, RegionPart: BasePart, Templates: { BasePart }, ZoneIndex: number) -> ({ BasePart })),
-	Destroy:            ((self: IngredientsSpawnerObject) -> ()),
+export type GroundedPlacementOptions = {
+	RayParams:                  RaycastParams?,
+	ExcludeInstances:           { Instance }?,
+	ObstacleContainers:         { Instance }?,
+	OccupiedPositions:          { [any]: Vector3 }?,
+	MinimumSpacing:             number?,
+	MaximumAttempts:            number?,
+	GroundSearchExtraDepth:     number?,
+	MinimumWalkableNormalY:     number?,
+	MaximumFootprintSlopeDelta: number?,
+};
+
+export type ManagedPoolConfiguration = {
+	MinimumCount:       number,
+	MaximumCount:       number,
+	ReplenishDelayMin:  number?,
+	ReplenishDelayMax:  number?,
+	ShouldContinue:     (() -> (boolean))?,
+	SpawnCallback:      (() -> (Instance?)),
+};
+
+export type ManagedPoolObject = {
+	ActiveEntries:     { [Instance]: Vector3 },
+	ActiveCount:       number,
+	PendingSpawns:     number,
+	TargetCount:       number,
+	RegisterEntry:     ((self: ManagedPoolObject, EntryInstance: Instance, Position: Vector3) -> ()),
+	UnregisterEntry:   ((self: ManagedPoolObject, EntryInstance: Instance) -> (boolean)),
+	ScheduleReplenish: ((self: ManagedPoolObject, MinOverride: number?, MaxOverride: number?) -> ()),
+	Destroy:           ((self: ManagedPoolObject) -> ()),
+};
+
+export type RegionSpawnerObject = {
+	PickGroundedPosition: ((
+		self:           RegionSpawnerObject,
+		RegionPart:     BasePart,
+		FootprintHalfX: number,
+		FootprintHalfZ: number,
+		ObjectHeight:   number,
+		Options:        GroundedPlacementOptions?
+	) -> (Vector3?)),
+	CreateManagedPool:  ((self: RegionSpawnerObject, Configuration: ManagedPoolConfiguration) -> (ManagedPoolObject)),
+	ComputeSpawnCFrame: ((self: RegionSpawnerObject, RegionPart: BasePart, SpawnPart: BasePart) -> (CFrame)),
+	AnimateSpawnedPart: ((self: RegionSpawnerObject, TargetPart: BasePart) -> ()),
+	PopulateRegion:     ((self: RegionSpawnerObject, RegionPart: BasePart, Templates: { BasePart }, ZoneIndex: number) -> ({ BasePart })),
+	Destroy:            ((self: RegionSpawnerObject) -> ()),
 };
 
 
@@ -31,11 +75,16 @@ local Library = require(ReplicatedStorage.Library);
 
 local Services = Library.Module.Services;
 local Janitor = Library.Module.Janitor;
+local SpatialCaster = Library.Module.SpatialCaster;
 local Mathematics = Library.Module.Mathematics;
 local Typewriter = Library.Module.Typewriter;
 local Ensurer = Library.Module.Ensurer;
 
-local TweenService = Services.TS;
+local TweenService = Services.TweenService;
+
+local DefaultGroundSearchExtraDepth: number = 64.0;
+local DefaultMinimumSpacing: number = 6.0;
+local DefaultMaximumAttempts: number = 24;
 
 local RiseTweenInformation: TweenInfo = TweenInfo.new(
 	1.0,
@@ -60,9 +109,107 @@ local function SampleRandomSize(MinimumSize: Vector3, MaximumSize: Vector3): (Ve
 	);
 end
 
+local function BuildDefaultGroundRayParams(RegionPart: BasePart, ExcludeInstances: { Instance }?): (RaycastParams)
+	local FilterList: { Instance } = { RegionPart };
+
+	if ExcludeInstances then
+		for _: number, Excluded in ExcludeInstances do
+			table.insert(FilterList, Excluded);
+		end
+	end
+
+	local RayParams = RaycastParams.new();
+	RayParams.FilterType = Enum.RaycastFilterType.Exclude;
+	RayParams.FilterDescendantsInstances = FilterList;
+	RayParams.RespectCanCollide = true;
+	RayParams.IgnoreWater = true;
+
+	return RayParams;
+end
 
 
-function RegionSpawnerService.New(Configuration: SpawnerConfiguration?): (IngredientsSpawnerObject)
+
+function ManagedPoolClass:RegisterEntry(EntryInstance: Instance, Position: Vector3): ()
+	if self._Destroyed then return end
+
+	if (self.ActiveEntries[EntryInstance] == nil) then
+		self.ActiveCount += 1;
+	end
+
+	self.ActiveEntries[EntryInstance] = Position;
+end
+
+function ManagedPoolClass:UnregisterEntry(EntryInstance: Instance): (boolean)
+	if (self.ActiveEntries[EntryInstance] == nil) then
+		return false;
+	end
+
+	self.ActiveEntries[EntryInstance] = nil;
+	self.ActiveCount = math.max(0, (self.ActiveCount - 1));
+
+	return true;
+end
+
+function ManagedPoolClass:ScheduleReplenish(MinOverride: number?, MaxOverride: number?): ()
+	if self._Destroyed then return end
+
+	local Config: ManagedPoolConfiguration = self._Configuration;
+
+	if Config.ShouldContinue and not Config.ShouldContinue() then
+		return;
+	end
+
+	local MinCount: number = math.max(1, MinOverride or Config.MinimumCount);
+	local MaxCount: number = math.max(MinCount, MaxOverride or Config.MaximumCount);
+
+	if (self.ActiveCount <= MinCount) then
+		self.TargetCount = Mathematics.RandomInteger(MinCount, MaxCount);
+	end
+
+	local DesiredTotal: number = math.clamp(self.TargetCount, MinCount, MaxCount);
+
+	if ((self.ActiveCount + self.PendingSpawns) >= DesiredTotal) then
+		return;
+	end
+
+	self.PendingSpawns += 1;
+	self._TimerSequence += 1;
+
+	local TimerKey: string = `Replenish_{self._TimerSequence}`;
+	local DelaySeconds: number = Mathematics.RandomFloat(
+		Config.ReplenishDelayMin or 1.25,
+		Config.ReplenishDelayMax or 2.75
+	);
+
+	local DelayThread: thread = task.delay(DelaySeconds, function(): ()
+		---> Immediately purge completed timer key so long-running servers never leak janitor entries.
+		self._Janitor:RemoveNoClean(TimerKey);
+		self.PendingSpawns = math.max(0, (self.PendingSpawns - 1));
+
+		if self._Destroyed then return end
+		if Config.ShouldContinue and not Config.ShouldContinue() then return end
+
+		if (self.ActiveCount < self.TargetCount) then
+			Config.SpawnCallback();
+		end
+	end);
+
+	self._Janitor:Add(DelayThread, true, TimerKey);
+end
+
+function ManagedPoolClass:Destroy(): ()
+	if self._Destroyed then return end
+
+	self._Destroyed = true;
+	self._Janitor:Destroy();
+	table.clear(self.ActiveEntries);
+	self.ActiveCount = 0;
+	self.PendingSpawns = 0;
+end
+
+
+
+function RegionSpawnerService.New(Configuration: SpawnerConfiguration?): (RegionSpawnerObject)
 	local ResolvedConfiguration: SpawnerConfiguration = Configuration or { };
 	local RotateDuration: number = math.max((ResolvedConfiguration.RotateDuration or 3.5), 0.1);
 
@@ -83,7 +230,136 @@ function RegionSpawnerService.New(Configuration: SpawnerConfiguration?): (Ingred
 
 	setmetatable(InstanceObject, RegionSpawnerService);
 
-	return (InstanceObject :: any) :: IngredientsSpawnerObject;
+	return (InstanceObject :: any) :: RegionSpawnerObject;
+end
+
+function RegionSpawnerService:PickGroundedPosition(
+	RegionPart:     BasePart,
+	FootprintHalfX: number,
+	FootprintHalfZ: number,
+	ObjectHeight:   number,
+	Options:        GroundedPlacementOptions?
+): (Vector3?)
+	if self._Destroyed then
+		return nil;
+	end
+
+	Ensurer.Rules({
+		{ RegionPart, 'BasePart', 'IsA' },
+		{ FootprintHalfX, 'number' },
+		{ FootprintHalfZ, 'number' },
+		{ ObjectHeight, 'number' },
+		{ Options, 'table?' },
+	});
+
+	local ResolvedOptions: GroundedPlacementOptions = Options or { };
+	local RegionMin, RegionMax = SpatialCaster.GetAssemblyWorldBounds({ RegionPart });
+
+	local MinSampleX: number = (RegionMin.X + FootprintHalfX);
+	local MaxSampleX: number = (RegionMax.X - FootprintHalfX);
+	local MinSampleZ: number = (RegionMin.Z + FootprintHalfZ);
+	local MaxSampleZ: number = (RegionMax.Z - FootprintHalfZ);
+
+	if (MinSampleX > MaxSampleX) or (MinSampleZ > MaxSampleZ) then
+		return nil;
+	end
+
+	local ExtraDepth: number = ResolvedOptions.GroundSearchExtraDepth or DefaultGroundSearchExtraDepth;
+	local RayStartY: number = RegionMax.Y;
+	local RayLength: number = ((RegionMax.Y - RegionMin.Y) + ExtraDepth);
+	local RayParams: RaycastParams = ResolvedOptions.RayParams
+		or BuildDefaultGroundRayParams(RegionPart, ResolvedOptions.ExcludeInstances);
+
+	local MinimumSpacing: number = ResolvedOptions.MinimumSpacing or DefaultMinimumSpacing;
+	local MinimumSpacingSquared: number = (MinimumSpacing * MinimumSpacing);
+	local OccupiedPositions = ResolvedOptions.OccupiedPositions;
+	local TotalAttempts: number = math.max((ResolvedOptions.MaximumAttempts or DefaultMaximumAttempts), 1);
+
+	local FloorOptions = {
+		MinimumWalkableNormalY     = ResolvedOptions.MinimumWalkableNormalY,
+		MaximumFootprintSlopeDelta = ResolvedOptions.MaximumFootprintSlopeDelta,
+		ObstacleContainers         = ResolvedOptions.ObstacleContainers,
+	};
+
+	local GroundedUnspacedFallback: Vector3? = nil;
+
+	for _: number = 1, TotalAttempts do
+		local SampleX: number = Mathematics.RandomFloat(MinSampleX, MaxSampleX);
+		local SampleZ: number = Mathematics.RandomFloat(MinSampleZ, MaxSampleZ);
+
+		if not SpatialCaster.IsFootprintInsidePart(RegionPart, SampleX, SampleZ, FootprintHalfX, FootprintHalfZ) then
+			continue;
+		end
+
+		local GroundPosition: Vector3? = SpatialCaster.SampleGroundedFloor(
+			SampleX,
+			SampleZ,
+			FootprintHalfX,
+			FootprintHalfZ,
+			ObjectHeight,
+			RayStartY,
+			RayLength,
+			RayParams,
+			FloorOptions
+		);
+
+		if not GroundPosition then continue end
+
+		GroundedUnspacedFallback = GroundPosition;
+
+		if not OccupiedPositions or (MinimumSpacingSquared <= 0.0) then
+			return GroundPosition;
+		end
+
+		local TooClose: boolean = false;
+
+		for _: any, OccupiedPosition: Vector3 in OccupiedPositions do
+			local DeltaX: number = (GroundPosition.X - OccupiedPosition.X);
+			local DeltaZ: number = (GroundPosition.Z - OccupiedPosition.Z);
+
+			if (((DeltaX * DeltaX) + (DeltaZ * DeltaZ)) < MinimumSpacingSquared) then
+				TooClose = true;
+
+				break;
+			end
+		end
+
+		if not TooClose then
+			return GroundPosition;
+		end
+	end
+
+	---> Never return an ungrounded or out-of-region coordinate.
+	return GroundedUnspacedFallback;
+end
+
+function RegionSpawnerService:CreateManagedPool(Configuration: ManagedPoolConfiguration): (ManagedPoolObject)
+	Ensurer.Rules({
+		{ Configuration, 'table' },
+		{ Configuration.MinimumCount, 'number' },
+		{ Configuration.MaximumCount, 'number' },
+		{ Configuration.SpawnCallback, 'function' },
+	});
+
+	local MinCount: number = math.max(1, Configuration.MinimumCount);
+	local MaxCount: number = math.max(MinCount, Configuration.MaximumCount);
+	local PoolJanitor = Janitor.New();
+
+	local PoolObject = {
+		ActiveEntries  = { } :: { [Instance]: Vector3 },
+		ActiveCount    = 0,
+		PendingSpawns  = 0,
+		TargetCount    = Mathematics.RandomInteger(MinCount, MaxCount),
+		_Configuration = Configuration,
+		_Janitor       = PoolJanitor,
+		_TimerSequence = 0,
+		_Destroyed     = false,
+	};
+
+	setmetatable(PoolObject, ManagedPoolClass);
+	self._Janitor:Add(PoolObject, 'Destroy');
+
+	return (PoolObject :: any) :: ManagedPoolObject;
 end
 
 function RegionSpawnerService:ComputeSpawnCFrame(RegionPart: BasePart, SpawnPart: BasePart): (CFrame)

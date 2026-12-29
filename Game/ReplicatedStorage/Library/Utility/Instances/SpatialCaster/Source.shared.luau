@@ -33,6 +33,14 @@ export type SweepHitboxObject = {
 	Destroy: ((self: SweepHitboxObject) -> ()),
 };
 
+export type GroundedFloorOptions = {
+	MinimumWalkableNormalY:     number?,
+	MaximumFootprintSlopeDelta: number?,
+	CornerInsetRatio:           number?,
+	ObstacleContainers:         { Instance }?,
+	ObstacleVerticalClearance:  number?,
+};
+
 
 
 local ReplicatedStorage = game:GetService('ReplicatedStorage');
@@ -189,6 +197,19 @@ function SweepHitboxClass:Start(): ()
 
 				if CastResult and CastResult.Instance:IsA('BasePart') then
 					ProcessPart(CastResult.Instance, CastResult.Position);
+				end
+
+				---> Also check endpoint overlap so multiple targets clustered in a single sweep step are all registered.
+				local EndOverlaps: { BasePart };
+
+				if self._Configuration.BoxSize then
+					EndOverlaps = Workspace:GetPartBoundsInBox(CurrentFrame, self._Configuration.BoxSize, OverlapParameters);
+				else
+					EndOverlaps = Workspace:GetPartBoundsInRadius(CurrentFrame.Position, (self._Configuration.Radius or 1.5), OverlapParameters);
+				end
+
+				for _: number, Part in EndOverlaps do
+					ProcessPart(Part, CurrentFrame.Position);
 				end
 			else
 				local OverlappingParts: { BasePart };
@@ -382,6 +403,166 @@ function SpatialCaster.GetCharactersInRadius(
 	end
 
 	return Characters;
+end
+
+function SpatialCaster.GetPartWorldHalfExtents(PartCFrame: CFrame, PartSize: Vector3): (number, number, number)
+	local Half: Vector3 = (PartSize * 0.5);
+	local _, _, _, RightX, UpX, LookX, RightY, UpY, LookY, RightZ, UpZ, LookZ = PartCFrame:GetComponents();
+
+	local ExtX: number = ((math.abs(RightX) * Half.X) + (math.abs(UpX) * Half.Y) + (math.abs(LookX) * Half.Z));
+	local ExtY: number = ((math.abs(RightY) * Half.X) + (math.abs(UpY) * Half.Y) + (math.abs(LookY) * Half.Z));
+	local ExtZ: number = ((math.abs(RightZ) * Half.X) + (math.abs(UpZ) * Half.Y) + (math.abs(LookZ) * Half.Z));
+
+	return ExtX, ExtY, ExtZ;
+end
+
+function SpatialCaster.GetAssemblyWorldBounds(Parts: { BasePart }): (Vector3, Vector3)
+	if (#Parts == 0) then
+		return Vector3.zero, Vector3.zero;
+	end
+
+	local MinX, MinY, MinZ = math.huge, math.huge, math.huge;
+	local MaxX, MaxY, MaxZ = -math.huge, -math.huge, -math.huge;
+
+	for _: number, Part in Parts do
+		local ExtX, ExtY, ExtZ = SpatialCaster.GetPartWorldHalfExtents(Part.CFrame, Part.Size);
+		local Pos: Vector3 = Part.Position;
+
+		MinX = math.min(MinX, (Pos.X - ExtX));
+		MinY = math.min(MinY, (Pos.Y - ExtY));
+		MinZ = math.min(MinZ, (Pos.Z - ExtZ));
+		MaxX = math.max(MaxX, (Pos.X + ExtX));
+		MaxY = math.max(MaxY, (Pos.Y + ExtY));
+		MaxZ = math.max(MaxZ, (Pos.Z + ExtZ));
+	end
+
+	return Vector3.new(MinX, MinY, MinZ), Vector3.new(MaxX, MaxY, MaxZ);
+end
+
+function SpatialCaster.IsHorizontalPointInsidePart(RegionPart: BasePart, WorldX: number, WorldZ: number): (boolean)
+	---> Project onto the horizontal cross-section passing through RegionPart's vertical center.
+	local ProbeWorld: Vector3 = Vector3.new(WorldX, RegionPart.Position.Y, WorldZ);
+	local LocalPos: Vector3 = RegionPart.CFrame:PointToObjectSpace(ProbeWorld);
+	local Half: Vector3 = (RegionPart.Size * 0.5);
+
+	if RegionPart:IsA('Part') then
+		if (RegionPart.Shape == Enum.PartType.Cylinder) then
+			---> Cylinder height is along local X; circular base lies in local Y-Z.
+			if (math.abs(LocalPos.X) > (Half.X + 0.001)) then
+				return false;
+			end
+
+			local RadiusY: number = math.max(Half.Y, 0.001);
+			local RadiusZ: number = math.max(Half.Z, 0.001);
+
+			return ((((LocalPos.Y / RadiusY) ^ 2) + ((LocalPos.Z / RadiusZ) ^ 2)) <= 1.0);
+		elseif (RegionPart.Shape == Enum.PartType.Ball) then
+			local RadiusX: number = math.max(Half.X, 0.001);
+			local RadiusY: number = math.max(Half.Y, 0.001);
+			local RadiusZ: number = math.max(Half.Z, 0.001);
+
+			return ((((LocalPos.X / RadiusX) ^ 2) + ((LocalPos.Y / RadiusY) ^ 2) + ((LocalPos.Z / RadiusZ) ^ 2)) <= 1.0);
+		end
+	end
+
+	return (math.abs(LocalPos.X) <= Half.X)
+		and (math.abs(LocalPos.Y) <= (Half.Y + 0.001))
+		and (math.abs(LocalPos.Z) <= Half.Z);
+end
+
+function SpatialCaster.IsFootprintInsidePart(
+	RegionPart: BasePart,
+	CenterX:    number,
+	CenterZ:    number,
+	HalfX:      number,
+	HalfZ:      number
+): (boolean)
+	if not SpatialCaster.IsHorizontalPointInsidePart(RegionPart, CenterX, CenterZ) then
+		return false;
+	end
+
+	return SpatialCaster.IsHorizontalPointInsidePart(RegionPart, (CenterX - HalfX), (CenterZ - HalfZ))
+		and SpatialCaster.IsHorizontalPointInsidePart(RegionPart, (CenterX + HalfX), (CenterZ - HalfZ))
+		and SpatialCaster.IsHorizontalPointInsidePart(RegionPart, (CenterX - HalfX), (CenterZ + HalfZ))
+		and SpatialCaster.IsHorizontalPointInsidePart(RegionPart, (CenterX + HalfX), (CenterZ + HalfZ));
+end
+
+function SpatialCaster.SampleGroundedFloor(
+	WorldX:         number,
+	WorldZ:         number,
+	FootprintHalfX: number,
+	FootprintHalfZ: number,
+	ObjectHeight:   number,
+	RayStartY:      number,
+	RayLength:      number,
+	RayParams:      RaycastParams,
+	Options:        GroundedFloorOptions?
+): (Vector3?)
+	local ResolvedOptions: GroundedFloorOptions = Options or { };
+	local MinimumNormalY: number = ResolvedOptions.MinimumWalkableNormalY or 0.75;
+	local MaxSlopeDelta: number = ResolvedOptions.MaximumFootprintSlopeDelta or 1.25;
+	local CornerInsetRatio: number = ResolvedOptions.CornerInsetRatio or 0.8;
+
+	local CenterHit = Workspace:Raycast(
+		Vector3.new(WorldX, RayStartY, WorldZ),
+		Vector3.new(0.0, -RayLength, 0.0),
+		RayParams
+	);
+
+	if not CenterHit or (CenterHit.Normal.Y < MinimumNormalY) then
+		return nil;
+	end
+
+	local CenterY: number = CenterHit.Position.Y;
+	local LowestFloorY: number = CenterY;
+
+	---> Probe all 4 footprint corners so spawned assemblies never overhang a ledge or float on a steep slope.
+	local CornerInsetX: number = (FootprintHalfX * CornerInsetRatio);
+	local CornerInsetZ: number = (FootprintHalfZ * CornerInsetRatio);
+	local CornerOffsets: { { number } } = {
+		{ -CornerInsetX, -CornerInsetZ },
+		{  CornerInsetX, -CornerInsetZ },
+		{ -CornerInsetX,  CornerInsetZ },
+		{  CornerInsetX,  CornerInsetZ },
+	};
+
+	for _: number, Offset in CornerOffsets do
+		local CornerHit = Workspace:Raycast(
+			Vector3.new((WorldX + Offset[1]), RayStartY, (WorldZ + Offset[2])),
+			Vector3.new(0.0, -RayLength, 0.0),
+			RayParams
+		);
+
+		if not CornerHit or (CornerHit.Normal.Y < (MinimumNormalY - 0.05)) then
+			return nil;
+		end
+
+		if (math.abs(CornerHit.Position.Y - CenterY) > MaxSlopeDelta) then
+			return nil;
+		end
+
+		LowestFloorY = math.min(LowestFloorY, CornerHit.Position.Y);
+	end
+
+	local CandidatePosition: Vector3 = Vector3.new(WorldX, LowestFloorY, WorldZ);
+	local ObstacleContainers = ResolvedOptions.ObstacleContainers;
+
+	if ObstacleContainers and (#ObstacleContainers > 0) then
+		local Clearance: number = ResolvedOptions.ObstacleVerticalClearance or 0.35;
+		local Overlap = OverlapParams.new();
+		Overlap.FilterType = Enum.RaycastFilterType.Include;
+		Overlap.FilterDescendantsInstances = ObstacleContainers;
+		Overlap.RespectCanCollide = true;
+
+		local CheckBoxCenter: Vector3 = (CandidatePosition + Vector3.new(0.0, ((ObjectHeight * 0.5) + Clearance), 0.0));
+		local CheckSize: Vector3 = Vector3.new((FootprintHalfX * 2.0), math.max(0.5, (ObjectHeight - Clearance)), (FootprintHalfZ * 2.0));
+
+		if (#Workspace:GetPartBoundsInBox(CFrame.new(CheckBoxCenter), CheckSize, Overlap) > 0) then
+			return nil;
+		end
+	end
+
+	return CandidatePosition;
 end
 
 function SpatialCaster.CreateSweepHitbox(

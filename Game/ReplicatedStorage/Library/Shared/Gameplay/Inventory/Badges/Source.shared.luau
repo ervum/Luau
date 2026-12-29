@@ -1,3 +1,3 @@
 return {
-        ['Welcome!'] = 2149566606,
+    ['Welcome!'] = 2149566606,
 } :: { [string]: number };

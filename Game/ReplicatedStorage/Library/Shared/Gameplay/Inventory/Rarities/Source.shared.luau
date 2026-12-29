@@ -6,8 +6,8 @@ export type RarityEntry = {
 	Index:      number,
 	Name:       string,
 	Boost:      {
-		Minimum: (number | string),
-		Maximum: (number | string),
+		Minimum: NumberOrString,
+		Maximum: NumberOrString,
 	},
 	Chance:     number,
 	Background: string,
@@ -16,6 +16,8 @@ export type RarityEntry = {
 };
 
 export type RaritiesType = { RarityEntry };
+
+type NumberOrString = (number | string);
 
 
 
@@ -98,27 +100,27 @@ local Rarities: RaritiesType = {
 	},
 	{
 		Index      = 3,
-		Name       = 'Unique',
+		Name       = 'Epic',
 		Boost      = { Minimum = 0.05, Maximum = 0.1 },
 		Chance     = 9e-02,
-		Background = 'rbxassetid://18450008269',
-		Gradient   = BuildGradient({
-			[0.0] = Color3.fromRGB(155, 35, 35),
-			[1.0] = Color3.fromRGB(215, 115, 215),
-		}),
-		Sound      = FindHatchingSound('Unique'),
-	},
-	{
-		Index      = 4,
-		Name       = 'Epic',
-		Boost      = { Minimum = 0.1, Maximum = 0.5 },
-		Chance     = 9e-03,
 		Background = 'rbxassetid://18450012978',
 		Gradient   = BuildGradient({
 			[0.0] = Color3.fromRGB(75, 75, 125),
 			[1.0] = Color3.fromRGB(185, 185, 255),
 		}),
 		Sound      = FindHatchingSound('Epic'),
+	},
+	{
+		Index      = 4,
+		Name       = 'Unique',
+		Boost      = { Minimum = 0.1, Maximum = 0.5 },
+		Chance     = 9e-03,
+		Background = 'rbxassetid://18450008269',
+		Gradient   = BuildGradient({
+			[0.0] = Color3.fromRGB(155, 35, 35),
+			[1.0] = Color3.fromRGB(215, 115, 215),
+		}),
+		Sound      = FindHatchingSound('Unique'),
 	},
 	{
 		Index      = 5,
@@ -184,6 +186,8 @@ local Rarities: RaritiesType = {
 		Sound      = FindHatchingSound('Omnipotent'),
 	},
 };
+
+
 
 Table.Freeze(Rarities);
 

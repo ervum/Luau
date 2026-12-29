@@ -2,6 +2,8 @@
 
 ---> Reverse lookup table mapping hero accessory names to their HeroAccessoriesIndex position and metadata.
 
+local HeroAccessoriesInversedIndex: { [string]: InversedAccessoryEntry } = { };
+
 export type InversedAccessoryEntry = {
 	['Table Index']: number,
 	Index:           number,
@@ -15,8 +17,6 @@ local Library = require(ReplicatedStorage.Library);
 
 local Table = Library.Module.Table;
 local HeroAccessoriesIndex = Library.Module.HeroAccessoriesIndex;
-
-local HeroAccessoriesInversedIndex: { [string]: InversedAccessoryEntry } = { };
 
 
 

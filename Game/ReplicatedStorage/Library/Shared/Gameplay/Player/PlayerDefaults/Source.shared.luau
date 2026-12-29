@@ -20,8 +20,11 @@ local Interface = Library.Module.Interface;
 
 local DefaultUpgrades: { [string]: number } = { };
 local DefaultGamepasses: { [string]: boolean } = { };
-local DefaultDeveloperProducts: { [string]: { Stacked: number, Amount: number } } = { };
 local DefaultCodes: { [string]: boolean } = { };
+local DefaultDeveloperProducts: { [string]: { 
+	Stacked: number,
+	Amount:  number
+} } = { };
 
 
 
@@ -43,6 +46,8 @@ end
 for CodeName: string in Codes do
 	DefaultCodes[CodeName] = false;
 end
+
+
 
 local PlayerDefaults: { [string]: any } = {
 	['Index Version'] = PlayerDefaultsIndex['Index Version'],
@@ -68,9 +73,9 @@ local PlayerDefaults: { [string]: any } = {
 	Statistics = {
 		Playtime        = 0,
 		['Robux Spent'] = 0,
-		Realm           = 1,
-		World           = 1,
-		Zone            = 1,
+		Realm           = 0,
+		World           = 0,
+		Zone            = 0,
 		Summons         = 0,
 		Upgrades        = 0,
 		Codes           = DefaultCodes,
@@ -96,6 +101,8 @@ local PlayerDefaults: { [string]: any } = {
 		},
 	},
 };
+
+
 
 Table.Freeze(PlayerDefaults);
 

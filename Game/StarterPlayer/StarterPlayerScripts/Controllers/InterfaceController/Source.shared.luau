@@ -23,6 +23,7 @@ local Observer = Library.Module.Observer;
 local Pulse = Library.Module.Pulse;
 local Mathematics = Library.Module.Mathematics;
 local Blink = Library.Module.Blink;
+local Cacher = Library.Module.Cacher;
 local Janitor = Library.Module.Janitor;
 local Blunderer = Library.Module.Blunderer;
 local Logger = Library.Module.Logger;
@@ -66,6 +67,96 @@ local function BindCurrencyHUD(): ()
 
 		ControllerJanitor:Add(DisconnectDiamonds, true);
 	end
+end
+
+local function CreateFallbackPopUp(Title: string): (Frame)
+	local Frame = Cacher('Frame', Title, nil, {
+		AnchorPoint            = Vector2.new(0.5, 0.5),
+		Position               = UDim2.fromScale(0.5, 0.5),
+		Size                   = UDim2.fromScale(0.45, 0.55),
+		BackgroundColor3       = Color3.fromRGB(22, 26, 40),
+		BackgroundTransparency = 0.08,
+		Active                 = true,
+		Visible                = false,
+	}) :: Frame;
+
+	Cacher('UICorner', 'Corner', Frame, {
+		CornerRadius = UDim.new(0, 14),
+	});
+
+	Cacher('UIStroke', 'Stroke', Frame, {
+		Color     = Color3.fromRGB(139, 124, 255),
+		Thickness = 2,
+	});
+
+	local StateFolder = Cacher('Folder', 'State', Frame);
+	Cacher('BoolValue', 'Opened', StateFolder, { Value = false });
+	Cacher('BoolValue', 'Minimized', StateFolder, { Value = false });
+
+	local HandlersFolder = Cacher('Folder', 'Handlers', Frame);
+	Cacher('TextButton', 'Dragger Button', HandlersFolder, {
+		Size                   = UDim2.new(1, 0, 0, 48),
+		BackgroundTransparency = 1,
+		Text                   = '',
+		ZIndex                 = 3,
+	});
+
+	local ContentFolder = Cacher('Folder', 'Content', Frame);
+	local StaticFrame = Cacher('Frame', 'Static', ContentFolder, {
+		Size                   = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+	});
+
+	local DraggerPill = Cacher('Frame', 'Dragger', StaticFrame, {
+		AnchorPoint      = Vector2.new(0.5, 0),
+		Position         = UDim2.new(0.5, 0, 0, 8),
+		Size             = UDim2.fromScale(0.12, 0.025),
+		BackgroundColor3 = Color3.fromRGB(180, 190, 220),
+	});
+	Cacher('UICorner', 'PillCorner', DraggerPill, {
+		CornerRadius = UDim.new(1, 0),
+	});
+
+	Cacher('TextLabel', 'Title', StaticFrame, {
+		Position               = UDim2.new(0, 16, 0, 20),
+		Size                   = UDim2.new(1, -64, 0, 32),
+		BackgroundTransparency = 1,
+		Font                   = Enum.Font.GothamBold,
+		TextSize               = 22,
+		TextColor3             = Color3.fromRGB(240, 244, 255),
+		TextXAlignment         = Enum.TextXAlignment.Left,
+		Text                   = Title,
+	});
+
+	local CloseButton = Cacher('TextButton', 'Close', StaticFrame, {
+		AnchorPoint      = Vector2.new(1, 0),
+		Position         = UDim2.new(1, -12, 0, 14),
+		Size             = UDim2.fromOffset(32, 32),
+		BackgroundColor3 = Color3.fromRGB(239, 68, 68),
+		Font             = Enum.Font.GothamBold,
+		TextSize         = 16,
+		TextColor3       = Color3.fromRGB(255, 255, 255),
+		Text             = 'X',
+		ZIndex           = 4,
+	}) :: TextButton;
+
+	Cacher('UICorner', 'CloseCorner', CloseButton, {
+		CornerRadius = UDim.new(0, 8),
+	});
+
+	Cacher('TextLabel', 'PlaceholderBody', StaticFrame, {
+		AnchorPoint            = Vector2.new(0.5, 0.5),
+		Position               = UDim2.fromScale(0.5, 0.55),
+		Size                   = UDim2.new(0.85, 0, 0.5, 0),
+		BackgroundTransparency = 1,
+		Font                   = Enum.Font.Gotham,
+		TextSize               = 16,
+		TextWrapped            = true,
+		TextColor3             = Color3.fromRGB(185, 196, 224),
+		Text                   = `{Title} content coming soon.`,
+	});
+
+	return Frame;
 end
 
 local function BuildPopUpFromContent(PopUpContent: Instance): ()
@@ -113,6 +204,7 @@ local function BuildPopUpFromContent(PopUpContent: Instance): ()
 		DoubleClickRestore = true,
 		ParallaxBackground = true,
 		ProximityPeek      = true,
+		StartOpen          = false,
 	});
 end
 
@@ -305,6 +397,55 @@ function InterfaceController.Start(): ()
 
 	BindCurrencyHUD();
 	BindNetworkCallbacks();
+end
+
+function InterfaceController.EnsureWindow(Title: string): (any?)
+	if not MainCenter or not ActiveWindowManager then
+		return nil;
+	end
+
+	local ExistingHandle = ActiveWindowManager:GetWindow(Title);
+
+	if ExistingHandle then
+		return ExistingHandle;
+	end
+
+	local PopUpTemplate = FindInterfaceElement('PopUp') or Library.Instance('PopUp', nil, nil);
+	local NewPopUp: GuiObject;
+
+	if PopUpTemplate and PopUpTemplate:IsA('GuiObject') then
+		NewPopUp = PopUpTemplate:Clone();
+		NewPopUp.Name = Title;
+
+		local ContentContainer = NewPopUp:FindFirstChild('Content');
+		local StaticFrame = ContentContainer and ContentContainer:FindFirstChild('Static') or nil;
+		local TitleLabel = StaticFrame and StaticFrame:FindFirstChild('Title') or nil;
+
+		if TitleLabel and TitleLabel:IsA('TextLabel') then
+			TitleLabel.Text = Title;
+		end
+	else
+		NewPopUp = CreateFallbackPopUp(Title);
+	end
+
+	NewPopUp.Parent = MainCenter;
+
+	local Handle = ActiveWindowManager:RegisterWindow(NewPopUp, {
+		Draggable          = true,
+		Resizable          = true,
+		DoubleClickRestore = true,
+		ParallaxBackground = true,
+		ProximityPeek      = true,
+		StartOpen          = false,
+	});
+
+	local CloseButton = NewPopUp:FindFirstChild('Close', true);
+
+	if CloseButton and CloseButton:IsA('GuiButton') then
+		ActiveWindowManager:BindButton(CloseButton, 'Close', Title, nil);
+	end
+
+	return Handle;
 end
 
 function InterfaceController.GetWindowManager(): (any?)

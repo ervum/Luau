@@ -1,21 +1,21 @@
 return {
-        ['Name'] = '',
-        ['Accessories'] = '',
+    ['Name'] = '',
+    ['Accessories'] = '',
+    
+    ['Statistics'] = {
+        ['Skill'] = 'NaN',
         
-        ['Statistics'] = {
-                ['Skill'] = 'NaN',
-                
-                ['Level'] = 0,
-                ['Rank'] = 0, 
-        },
+        ['Level'] = 0,
+        ['Rank'] = 0, 
+    },
 } :: { 
-        ['Name']: string,
-        ['Accessories']: string,
+    ['Name']: string,
+    ['Accessories']: string,
+    
+    ['Statistics']: {
+        ['Skill']: string,
         
-        ['Statistics']: {
-                ['Skill']: string,
-                
-                ['Level']: number,
-                ['Rank']: number,
-        },
+        ['Level']: number,
+        ['Rank']: number,
+    },
 };

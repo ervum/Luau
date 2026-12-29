@@ -14,44 +14,44 @@ All library modules resolve dependencies cleanly through `ReplicatedStorage/Libr
 
 ---
 
-## Architecture (`Game/`, 93 `.luau` files, ~19.9k lines)
+## Architecture (`Game/`, 91 `.luau` files, ~21.9k lines)
 
 ### `Game/ReplicatedStorage/Library/`
 Core loader (`Source.shared.luau`, 708 lines): unified lazy-loading module, communication, `Instance`, `CollectionService` tag, and GUI locator (`Library.Module.*`, `Library.Communication.*`, `Library.Instance.*`, `Library.Tagged.*`, `Library.GUI.*`).
 
 - **`Interface/` (8 modules):**
-  - `WindowManager`: OOP window manager with per-window `Janitor` cleanup, `Pulse` dragging/resizing, parallax backgrounds, bottom-peek proximity drawers, `SoundManager` clicks, and `Typewriter` text effects.
+  - `WindowManager`: OOP window manager with per-window `Janitor` cleanup, `Pulse` dragging/resizing with cancellable transform tweens, parallax backgrounds, bottom-peek proximity drawers, `SoundManager` clicks, and `Typewriter` text effects.
   - `DeclarativeUI`: Fine-grained reactive UI framework (`Atom`, `Computed`, `Effect`, `Show`, `ForEach`).
   - `InputManager`: Action-based cross-platform input layer for keyboard, gamepad, mobile touch buttons, tap/hold detection, and rebinding.
   - `PerformanceHUD`: Top-center client performance pill displaying rolling-window FPS and live server Ping.
-  - `ProximityController`: `Observer`-driven continuous distance peek/auto-open UI & zone audio controller.
-  - `SoundManager`: `SoundGroup` bus mixer with 2D/3D one-shots, pitch jitter, `DebrisGobbler` cleanup, and music crossfading.
+  - `ProximityController`: `Observer`-driven continuous distance peek/auto-open UI (`Proximity Aura` / `Interaction Region`) & throttled zone audio/banner controller.
+  - `SoundManager`: `SoundGroup` bus mixer with 2D/3D one-shots, pitch jitter, `DebrisGobbler` cleanup, and duplicate-safe music crossfading.
   - `TweenManager`: GUI tween utilities with `Offset`-preserving resizing and cancellable wiggles.
   - `VFX`: Promise-backed camera/instance `Shake` and Bezier `Cutscene` controller.
 
-- **`Utility/` (21 modules across core primitives, functions, instances, math & tables):**
+- **`Utility/` (23 modules across core primitives, functions, instances, math & tables):**
   - **Architecture & State:** `Blink` (schema-validated, rate-limited, buffer-capable networking), `Bootstrapper` (prioritized `Initialize`/`Start` + `BindToClose`), `DataConstructor` (reactive dot-path typed state container), `ECS` (Entity-Component-System world with smallest-store query intersection), `Observer` (self-cleaning tag/player/character/attribute/property/child observers), `Promiser` (cancellable Promises with `Race`/`All`/`AllSettled`), `Replicator` (`Heartbeat`-batched delta state sync), `Serializer` (lossless Roblox DataType + JSON codec), `Signal` (pooled coroutine linked-list signal), `StateMachine` (typed FSM with guarded transitions), `Janitor` (lifecycle cleanup), and `Table` (776-line consolidated PascalCase deep clone/compare/freeze/merge/dot-path/flatten/expand/shuffle library).
-  - **Functions & Runtime:** `Benchmarker` (warmup + sparse-arg micro-benchmarker), `Blunderer` (protected calls with sparse nil preservation), `Ensurer` (typed assertions & rules), `Pulse` (`RunService` interval/timeout/`RenderStep` scheduler), `Logger`, `Typewriter` (grapheme-safe typewriting, fuzzy matching, localization).
-  - **Instances & Math:** `Debouncer` (`os.clock()` cooldown tracker), `GetPlayer`, `SpatialCaster` (raycasts, cursor/screen casts, AoE detection, and swept-hitbox melee engine), and `Mathematics` (combinatorics, Bezier interpolation, formatting, durations, seeded `Random.new()` streams).
+  - **Functions & Runtime:** `Benchmarker` (warmup + sparse-arg micro-benchmarker), `Blunderer` (protected calls with sparse nil preservation), `Ensurer` (typed assertions & rules), `Pulse` (`RunService` interval/timeout/`RenderStep` scheduler), `ClockSync` (`Workspace:GetServerTimeNow()` UTC clock with optional server-side HTTP `Date` header half-RTT calibration, daily UTC keys, and countdown formatting), `Logger`, `Typewriter` (grapheme-safe typewriting, fuzzy matching, localization).
+  - **Instances & Math:** `Debouncer` (`os.clock()` cooldown tracker), `GetPlayer`, `SpatialCaster` (raycasts, cursor/screen casts, AoE detection, swept-hitbox melee engine, rotated OBB world bounds, Box/Cylinder/Ball containment, and 5-point grounded floor sampling), and `Mathematics` (combinatorics, Bezier interpolation, formatting, durations, seeded `Random.new()` streams).
 
 - **`Gameplay/` (6 modules):**
   - `ProfileManager`: Session-locked DataStore persistence with `MessagingService` lock handoff, DataStore Versioning rollback, `Pulse` autosave, and `BadgeService` awards.
-  - `CodesService`, `DayCycleService`, `RegionSpawnerService`, `SoftShutdownService`, `SummonService`.
+  - `RegionSpawnerService`: Reusable grounded region spawner with 5-point floor sampling, spacing avoidance, leak-free managed replenish pools, and optional rising/floating item tweens.
+  - `CodesService`, `DayCycleService`, `SoftShutdownService`, `SummonService`.
 
 - **`Generators/` (2 modules):**
   - `ObbyMapGenerator`: Seeded procedural obby generator with 3D bounding-box and vertical drop-skip corridor checks, `Cacher` construction, and `Observer`-managed checkpoints.
   - `TerrainGenerator`: Seeded multi-octave fBm (`math.noise`) grid terrain generator with configurable biomes and cancellation-safe batching.
 
-- **`Shared/` (27 modules):**
-  - `Services` (lazy service locator), `Constants/` (`CoordinateFrames`, `Dimensions`, `NumberNames`, `NumberOrdinals`, `NumberSuffixes`, `Settings`, `TimeSuffixes`), and `Gameplay/` typed schemas (`Codes`, `DatabaseName`, `Inventory/*`, `Player/*`, `Universe/*`).
+- **`Shared/` (30 modules):**
+  - `Services` (lazy service locator), `Constants/` (`CoordinateFrames`, `Dimensions`, `NumberNames`, `NumberOrdinals`, `NumberSuffixes`, `Settings`, `TimeSuffixes`), and `Gameplay/` typed schemas (`Codes`, `DatabaseName`, `Inventory/*`, `Player/*`, `Universe/*` + `UniverseIndex`).
 
 - **`Adapted/` (5 credited third-party modules modified by Ervum):**
   - `HugeInteger` (adapted from `bigint.lua` by `empyreuma` + `123eee555`), `Cacher` (by `ToldFable`), `ViewportFitter` (`ViewportModel` by `EgoMoose`), and `DebrisGobbler` + `BinaryHeap` (by `verret001`). Original authors are credited at the top of each file.
 
 ### `Game/ServerScriptService/` & `Game/StarterPlayer/`
-- **Server (`ServerScriptService/`):** `ServerBootstraper` (registers `Blink` session middleware + boots services) and `Services/` (`DataService`, `SoftShutdownRunner`, `SummonServerService`, `WorldLoaderService`).
-- **Client (`StarterPlayer/StarterPlayerScripts/`):** `ClientBootstrapper` and 9 `Controllers/` (`AudioController`, `ClientDataController`, `InterfaceController`, `OverheadController`, `SprintController`, `TargetSelectionController`, `WorldAnimationController`, `WorldVisualController`, `ZoneController`).
-- **Place Audio & Visual Utilities:** `Game/ReplicatedStorage/GameAudio` (+ `GameAudioClient`) includes Roblox Studio's `GameAudio v2` mixer utility (`Sean Varah`), and `Game/StarterGui/Interface/Wind_` includes community `WindLines` client visuals wired into `WorldVisualController`.
+- **Server (`ServerScriptService/`):** `ServerBootstraper` (registers `Blink` session middleware + boots services) and 6 `Services/` (`DataService`, `EnemySpawnerService`, `SoftShutdownRunner`, `SummonServerService`, `WorldLoaderService`, `ZoneUnlockService`).
+- **Client (`StarterPlayer/StarterPlayerScripts/`):** `ClientBootstrapper` and 8 `Controllers/` (`AudioController`, `ClientDataController`, `InterfaceController`, `OverheadController`, `SprintController`, `TargetSelectionController`, `WorldVisualController`, `ZoneController`).
 
 ---
 
@@ -65,11 +65,12 @@ local Library = require(ReplicatedStorage:WaitForChild('Library'));
 
 local DataConstructor = Library.Module.DataConstructor;
 local ObbyMapGenerator = Library.Module.ObbyMapGenerator;
-local PerformanceHUD = Library.Module.PerformanceHUD;
+local ClockSync = Library.Module.ClockSync;
 
-local PlayerState = DataConstructor.new({
+local PlayerState = DataConstructor.New({
 	Coins = 0,
 	Stage = 1,
+	LastDailyClaim = ClockSync.GetDayKey(),
 	Settings = { GFX = true, Music = true },
 });
 
@@ -79,10 +80,10 @@ end);
 
 PlayerState:Increment('Coins', 50);
 
-local Generator = ObbyMapGenerator.new({ Seed = 4219, StageCount = 8 });
+local Generator = ObbyMapGenerator.New({ Seed = 4219, StageCount = 8 });
 Generator:Generate();
 ```
 
 ## License
 
-MIT License, Yeryos Camún (Ervum), 2026. See [LICENSE](LICENSE) (third-party modules in `Game/ReplicatedStorage/Library/Adapted/`, `GameAudio`, and `Wind_` retain their original attributions).
+MIT License, Yeryos Camún (Ervum), 2026. See [LICENSE](LICENSE) (third-party modules in `Game/ReplicatedStorage/Library/Adapted/` retain their original attributions).

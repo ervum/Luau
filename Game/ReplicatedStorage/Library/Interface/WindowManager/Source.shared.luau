@@ -22,6 +22,7 @@ export type WindowConfiguration = {
 	DoubleClickRestore: boolean?,
 	ParallaxBackground: boolean?,
 	ProximityPeek:      boolean?,
+	StartOpen:          boolean?,
 	MinimumSize:        Vector2?,
 	MaximumSize:        Vector2?,
 	PeekOffsetPixels:   number?,
@@ -33,8 +34,8 @@ export type WindowHandle = {
 	Frame:                GuiObject,
 	Defaults:             WindowDefaults,
 	OpenedChanged:        any,
-	Open:                 ((self: WindowHandle) -> ()),
-	Close:                ((self: WindowHandle) -> ()),
+	Open:                 ((self: WindowHandle, FromProximity: boolean?) -> ()),
+	Close:                ((self: WindowHandle, FromProximity: boolean?) -> ()),
 	SetMinimized:         ((self: WindowHandle, IsMinimized: boolean) -> ()),
 	RestoreDefaults:      ((self: WindowHandle) -> ()),
 	SetProximityPeek:     ((self: WindowHandle, IsPeeking: boolean) -> ()),
@@ -74,6 +75,7 @@ local SoundManager = Library.Module.SoundManager;
 local TweenManager = Library.Module.TweenManager;
 local Typewriter = Library.Module.Typewriter;
 
+local GuiService = Services.GuiService;
 local SoundService = Services.SoundService;
 local UserInputService = Services.UserInputService;
 
@@ -157,6 +159,102 @@ end
 
 
 
+function WindowClass:_GetPointerInGuiSpace(): (Vector2)
+	local RawPointer: Vector2 = UserInputService:GetMouseLocation();
+	local Root = self._Manager._Root;
+
+	if Root and Root:IsA('ScreenGui') and not Root.IgnoreGuiInset then
+		local TopLeftInset: Vector2 = GuiService:GetGuiInset();
+
+		return (RawPointer - TopLeftInset);
+	end
+
+	return RawPointer;
+end
+
+function WindowClass:_GetParentGeometry(): (Vector2, Vector2)
+	local Parent = self.Frame.Parent;
+
+	if Parent and Parent:IsA('GuiBase2d') then
+		return Parent.AbsolutePosition, Parent.AbsoluteSize;
+	end
+
+	return Vector2.zero, self._Manager:GetViewportSize();
+end
+
+function WindowClass:_ComputeBottomPeekPosition(PeekPixels: number): (UDim2)
+	local Root = self._Manager._Root;
+	local ScreenBottomY: number;
+
+	if Root and Root:IsA('GuiBase2d') then
+		ScreenBottomY = (Root.AbsolutePosition.Y + Root.AbsoluteSize.Y);
+	else
+		ScreenBottomY = self._Manager:GetViewportSize().Y;
+	end
+
+	local ParentAbsPos, _ = self:_GetParentGeometry();
+	local FrameHeight: number = math.max(self.Frame.AbsoluteSize.Y, 160.0);
+	local LocalBottomY: number = (ScreenBottomY - ParentAbsPos.Y);
+	local LocalAnchorY: number = (LocalBottomY - PeekPixels + (FrameHeight * self.Frame.AnchorPoint.Y));
+
+	return UDim2.new(
+		self.Defaults.Position.X.Scale,
+		self.Defaults.Position.X.Offset,
+		0,
+		math.round(LocalAnchorY)
+	);
+end
+
+function WindowClass:_TweenPosition(TargetPosition: UDim2, Duration: number, EasingStyle: Enum.EasingStyle?, EasingDirection: Enum.EasingDirection?): (Tween)
+	if self._PositionTween then
+		self._PositionTween:Cancel();
+		self._PositionTween = nil;
+	end
+
+	local PositionTween = TweenManager.Play(
+		self.Frame,
+		{ Position = TargetPosition },
+		Duration,
+		EasingStyle,
+		EasingDirection
+	);
+
+	self._PositionTween = PositionTween;
+
+	return PositionTween;
+end
+
+function WindowClass:_TweenSize(TargetSize: UDim2, Duration: number, EasingStyle: Enum.EasingStyle?, EasingDirection: Enum.EasingDirection?): (Tween)
+	if self._SizeTween then
+		self._SizeTween:Cancel();
+		self._SizeTween = nil;
+	end
+
+	local SizeTween = TweenManager.Play(
+		self.Frame,
+		{ Size = TargetSize },
+		Duration,
+		EasingStyle,
+		EasingDirection
+	);
+
+	self._SizeTween = SizeTween;
+
+	return SizeTween;
+end
+
+function WindowClass:_CancelTransformTweens(): ()
+	if self._PositionTween then
+		self._PositionTween:Cancel();
+		self._PositionTween = nil;
+	end
+
+	if self._SizeTween then
+		self._SizeTween:Cancel();
+		self._SizeTween = nil;
+	end
+end
+
 function WindowClass:_SyncZOrder(Prioritize: boolean): ()
 	local Manager = self._Manager;
 	local AllWindows = Manager._Windows;
@@ -189,8 +287,6 @@ function WindowClass:_BindDragging(): ()
 	local HandlersFolder = self.Frame:FindFirstChild('Handlers');
 	local DragHandle = HandlersFolder and HandlersFolder:FindFirstChild('Dragger Button') or self.Frame:FindFirstChild('DragHandle', true);
 
-	if not DragHandle or not DragHandle:IsA('GuiButton') then return end
-
 	local JanitorReference = self._Janitor;
 	local ContentFolder = self.Frame:FindFirstChild('Content');
 	local StaticFrame = ContentFolder and ContentFolder:FindFirstChild('Static') or nil;
@@ -221,46 +317,49 @@ function WindowClass:_BindDragging(): ()
 
 		if self._IsPeeking then
 			local DragStartMouseY: number = self._DragStartPointerY or 0.0;
-			local EndMouseY: number = UserInputService:GetMouseLocation().Y;
+			local EndMouseY: number = self:_GetPointerInGuiSpace().Y;
 			local Threshold: number = self._Configuration.OpenDragThreshold or DefaultDragOpenDelta;
 
 			if ((DragStartMouseY - EndMouseY) >= Threshold) then
-				self:Open();
+				self:Open(false);
 			elseif ((EndMouseY - DragStartMouseY) >= (Threshold * 0.6)) then
-				self:Close();
+				self._DismissedInProximity = true;
+				self:Close(false);
+			elseif self._LastPeekPosition then
+				self:_TweenPosition(self._LastPeekPosition, 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
 			else
 				self:SetProximityPeek(true);
 			end
 		end
 	end
 
-	JanitorReference:Add(DragHandle.MouseEnter:Connect(function(): ()
-		SetDragVisuals(0.5, 0.2);
-	end), 'Disconnect');
+	local function BeginDrag(AllowDoubleClickRestore: boolean): ()
+		if self._IsDragging then return end
 
-	JanitorReference:Add(DragHandle.MouseLeave:Connect(function(): ()
-		if not self._IsDragging then
-			SetDragVisuals(0.3, 0.05);
-		end
-	end), 'Disconnect');
-
-	JanitorReference:Add(DragHandle.MouseButton1Down:Connect(function(): ()
 		self:Focus();
 
-		local Now: number = os.clock();
-		local DoubleClickEnabled: boolean = (self._Configuration.DoubleClickRestore ~= false);
+		if AllowDoubleClickRestore and not self._IsPeeking then
+			local Now: number = os.clock();
+			local DoubleClickEnabled: boolean = (self._Configuration.DoubleClickRestore ~= false);
 
-		if DoubleClickEnabled and ((Now - LastClickTime) <= DefaultDoubleClickWindow) then
-			LastClickTime = 0.0;
-			self:RestoreDefaults();
+			if DoubleClickEnabled and ((Now - LastClickTime) <= DefaultDoubleClickWindow) then
+				LastClickTime = 0.0;
+				self:RestoreDefaults();
 
-			return;
+				return;
+			end
+
+			LastClickTime = Now;
 		end
 
-		LastClickTime = Now;
+		if self._PositionTween then
+			self._PositionTween:Cancel();
+			self._PositionTween = nil;
+		end
 
-		local PointerPosition: Vector2 = UserInputService:GetMouseLocation();
-		local GrabOffset: Vector2 = (PointerPosition - (self.Frame.AbsolutePosition + (self.Frame.AbsoluteSize * self.Frame.AnchorPoint)));
+		local PointerPosition: Vector2 = self:_GetPointerInGuiSpace();
+		local FrameAnchorAbs: Vector2 = (self.Frame.AbsolutePosition + (self.Frame.AbsoluteSize * self.Frame.AnchorPoint));
+		local GrabOffset: Vector2 = (PointerPosition - FrameAnchorAbs);
 
 		self._DragStartPointerY = PointerPosition.Y;
 		self._IsDragging = true;
@@ -270,16 +369,28 @@ function WindowClass:_BindDragging(): ()
 			Method = function(): ()
 				if not self._IsDragging then return end
 
-				local CurrentPointer: Vector2 = UserInputService:GetMouseLocation();
-				local CurrentViewport: Vector2 = self._Manager:GetViewportSize();
+				local CurrentPointer: Vector2 = self:_GetPointerInGuiSpace();
+				local ParentAbsPos, ParentAbsSize = self:_GetParentGeometry();
 
-				if (CurrentViewport.X <= 0.0) or (CurrentViewport.Y <= 0.0) then return end
+				if (ParentAbsSize.X <= 0.0) or (ParentAbsSize.Y <= 0.0) then return end
 
-				local TargetCenter: Vector2 = (CurrentPointer - GrabOffset);
-				local TargetHorizontalScale: number = math.clamp((TargetCenter.X / CurrentViewport.X), 0.05, 0.95);
-				local TargetVerticalScale: number = math.clamp((TargetCenter.Y / CurrentViewport.Y), 0.05, 0.95);
+				local TargetLocal: Vector2 = ((CurrentPointer - GrabOffset) - ParentAbsPos);
 
-				TweenManager.Play(self.Frame, { Position = UDim2.fromScale(TargetHorizontalScale, TargetVerticalScale) }, 0.08);
+				if self._IsPeeking then
+					---> Follow pointer smoothly upward from below the screen edge without clamping to 0.95.
+					local LocalY: number = math.max(TargetLocal.Y, (ParentAbsSize.Y * 0.25));
+					self.Frame.Position = UDim2.new(
+						self.Defaults.Position.X.Scale,
+						self.Defaults.Position.X.Offset,
+						0,
+						math.round(LocalY)
+					);
+				else
+					local TargetHorizontalScale: number = math.clamp((TargetLocal.X / ParentAbsSize.X), 0.05, 0.95);
+					local TargetVerticalScale: number = math.clamp((TargetLocal.Y / ParentAbsSize.Y), 0.05, 0.95);
+
+					self:_TweenPosition(UDim2.fromScale(TargetHorizontalScale, TargetVerticalScale), 0.08);
+				end
 			end,
 			Await      = 0.0,
 			SignalType = 'RenderStepped',
@@ -293,6 +404,33 @@ function WindowClass:_BindDragging(): ()
 
 		JanitorReference:Add(DragPulseHandle, 'Stop', 'ActiveDragPulse');
 		JanitorReference:Add(InputEndedConnection, 'Disconnect', 'ActiveDragEnd');
+	end
+
+	if DragHandle and DragHandle:IsA('GuiButton') then
+		JanitorReference:Add(DragHandle.MouseEnter:Connect(function(): ()
+			SetDragVisuals(0.5, 0.2);
+		end), 'Disconnect');
+
+		JanitorReference:Add(DragHandle.MouseLeave:Connect(function(): ()
+			if not self._IsDragging then
+				SetDragVisuals(0.3, 0.05);
+			end
+		end), 'Disconnect');
+
+		JanitorReference:Add(DragHandle.MouseButton1Down:Connect(function(): ()
+			BeginDrag(true);
+		end), 'Disconnect');
+	end
+
+	---> Allow dragging anywhere on the peeking window upward to pull it onto the screen.
+	JanitorReference:Add(self.Frame.InputBegan:Connect(function(InputObject: InputObject): ()
+		if not self._IsPeeking then return end
+
+		if (InputObject.UserInputType == Enum.UserInputType.MouseButton1)
+			or (InputObject.UserInputType == Enum.UserInputType.Touch)
+		then
+			BeginDrag(false);
+		end
 	end), 'Disconnect');
 end
 
@@ -372,19 +510,19 @@ function WindowClass:_BindResizing(): ()
 				Method = function(): ()
 					if not IsResizing then return end
 
-					local Viewport: Vector2 = self._Manager:GetViewportSize();
+					local _, ParentAbsSize = self:_GetParentGeometry();
 
-					if (Viewport.X <= 0.0) or (Viewport.Y <= 0.0) then return end
+					if (ParentAbsSize.X <= 0.0) or (ParentAbsSize.Y <= 0.0) then return end
 
-					local Pointer: Vector2 = UserInputService:GetMouseLocation();
+					local Pointer: Vector2 = self:_GetPointerInGuiSpace();
 					local Center: Vector2 = (self.Frame.AbsolutePosition + (self.Frame.AbsoluteSize * 0.5));
 					local HalfWidth: number = math.abs(Pointer.X - Center.X);
 					local HalfHeight: number = math.abs(Pointer.Y - Center.Y);
 
-					local ScaleX: number = math.clamp(((HalfWidth * 2.0) / Viewport.X), MinimumScale.X, MaximumScale.X);
-					local ScaleY: number = math.clamp(((HalfHeight * 2.0) / Viewport.Y), MinimumScale.Y, MaximumScale.Y);
+					local ScaleX: number = math.clamp(((HalfWidth * 2.0) / ParentAbsSize.X), MinimumScale.X, MaximumScale.X);
+					local ScaleY: number = math.clamp(((HalfHeight * 2.0) / ParentAbsSize.Y), MinimumScale.Y, MaximumScale.Y);
 
-					TweenManager.Play(self.Frame, { Size = UDim2.fromScale(ScaleX, ScaleY) }, 0.08);
+					self:_TweenSize(UDim2.fromScale(ScaleX, ScaleY), 0.08);
 				end,
 				Await      = 0.0,
 				SignalType = 'RenderStepped',
@@ -435,10 +573,12 @@ function WindowClass:Focus(): ()
 	self:_SyncZOrder(true);
 end
 
-function WindowClass:Open(): ()
+function WindowClass:Open(FromProximity: boolean?): ()
 	self:Focus();
 	self._IsPeeking = false;
 	self._Opened = true;
+	self._ProximityOpened = (FromProximity == true);
+	self._DismissedInProximity = false;
 
 	local StateFolder = self.Frame:FindFirstChild('State');
 	local OpenedValue = StateFolder and StateFolder:FindFirstChild('Opened') or nil;
@@ -448,17 +588,22 @@ function WindowClass:Open(): ()
 	end
 
 	if not self.Frame.Visible then
-		self.Frame.Position = PositionPresets.OffscreenBottom;
+		self.Frame.Position = self:_ComputeBottomPeekPosition(-24);
 		self.Frame.Visible = true;
 	end
 
-	TweenManager.Play(self.Frame, { Position = self.Defaults.Position }, 0.45);
+	self:_TweenPosition(self.Defaults.Position, 0.45);
 	self.OpenedChanged:Fire(true);
 end
 
-function WindowClass:Close(): ()
+function WindowClass:Close(FromProximity: boolean?): ()
 	self._IsPeeking = false;
 	self._Opened = false;
+	self._ProximityOpened = false;
+
+	if not FromProximity and self._InProximity then
+		self._DismissedInProximity = true;
+	end
 
 	local StateFolder = self.Frame:FindFirstChild('State');
 	local OpenedValue = StateFolder and StateFolder:FindFirstChild('Opened') or nil;
@@ -474,11 +619,12 @@ function WindowClass:Close(): ()
 		return;
 	end
 
-	local CloseTween = TweenManager.Play(self.Frame, { Position = PositionPresets.OffscreenBottom }, 0.45);
+	local CloseTween = self:_TweenPosition(self:_ComputeBottomPeekPosition(-32), 0.35);
 
 	CloseTween.Completed:Once(function(PlaybackState: Enum.PlaybackState): ()
 		if (PlaybackState == Enum.PlaybackState.Completed) and not self._Opened and not self._IsPeeking then
 			self.Frame.Visible = false;
+			self.Frame.Position = PositionPresets.OffscreenBottom;
 			self:_SyncZOrder(false);
 		end
 	end);
@@ -492,41 +638,50 @@ function WindowClass:SetProximityPeek(IsPeeking: boolean): ()
 
 		self:Focus();
 		self._IsPeeking = true;
-		self.Frame.Visible = true;
+
+		if not self.Frame.Visible then
+			self.Frame.Position = self:_ComputeBottomPeekPosition(-16);
+			self.Frame.Visible = true;
+		end
 
 		local PeekPixels: number = self._Configuration.PeekOffsetPixels or DefaultPeekPixels;
-		local FrameHeight: number = math.max(self.Frame.AbsoluteSize.Y, 160.0);
-		local PeekYOffset: number = (math.floor(FrameHeight * self.Frame.AnchorPoint.Y) - PeekPixels);
+		local TargetPosition: UDim2 = self:_ComputeBottomPeekPosition(PeekPixels);
+		self._LastPeekPosition = TargetPosition;
 
-		TweenManager.Play(self.Frame, { Position = UDim2.new(0.5, 0, 1.0, PeekYOffset) }, 0.35);
+		self:_TweenPosition(TargetPosition, 0.35);
 	else
 		self._IsPeeking = false;
 
 		if not self._Opened then
-			self:Close();
+			self:Close(true);
 		end
 	end
 end
 
 function WindowClass:SetProximityProgress(Progress: number, AutoOpenThreshold: number?): ()
-	if self._IsDragging then return end
-
 	local ClampedProgress: number = math.clamp(Progress, 0.0, 1.0);
 	local Threshold: number = AutoOpenThreshold or 0.75;
 
 	if (ClampedProgress <= 0.0) then
+		self._InProximity = false;
+		self._DismissedInProximity = false;
 		self._IsPeeking = false;
+		self._LastPeekPosition = nil;
 
-		if not self._Opened then
-			self:Close();
+		if self._ProximityOpened or (not self._Opened and self.Frame.Visible) then
+			self:Close(true);
 		end
 
 		return;
 	end
 
+	self._InProximity = true;
+
+	if self._IsDragging or self._DismissedInProximity then return end
+
 	if (ClampedProgress >= Threshold) then
 		if not self._Opened then
-			self:Open();
+			self:Open(true);
 		end
 
 		return;
@@ -537,15 +692,21 @@ function WindowClass:SetProximityProgress(Progress: number, AutoOpenThreshold: n
 
 	self:Focus();
 	self._IsPeeking = true;
-	self.Frame.Visible = true;
 
 	local NormalizedPeek: number = math.clamp((ClampedProgress / math.max(Threshold, 0.01)), 0.0, 1.0);
 	local FrameHeight: number = math.max(self.Frame.AbsoluteSize.Y, 160.0);
-	local HiddenYOffset: number = math.ceil(FrameHeight * self.Frame.AnchorPoint.Y) + 16;
-	local MaxPeekPixels: number = self._Configuration.PeekOffsetPixels or math.floor(FrameHeight * 0.35);
-	local TargetYOffset: number = math.round(HiddenYOffset - (NormalizedPeek * (MaxPeekPixels + 16)));
+	local MaxPeekPixels: number = self._Configuration.PeekOffsetPixels or math.max(math.floor(FrameHeight * 0.35), 96);
+	local CurrentPeekPixels: number = math.round(-16 + (NormalizedPeek * (MaxPeekPixels + 16)));
+	local TargetPosition: UDim2 = self:_ComputeBottomPeekPosition(CurrentPeekPixels);
 
-	TweenManager.Play(self.Frame, { Position = UDim2.new(0.5, 0, 1.0, TargetYOffset) }, 0.12);
+	self._LastPeekPosition = TargetPosition;
+
+	if not self.Frame.Visible then
+		self.Frame.Position = self:_ComputeBottomPeekPosition(-16);
+		self.Frame.Visible = true;
+	end
+
+	self:_TweenPosition(TargetPosition, 0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
 end
 
 function WindowClass:SetMinimized(IsMinimized: boolean): ()
@@ -562,10 +723,9 @@ function WindowClass:SetMinimized(IsMinimized: boolean): ()
 	local TargetSize: UDim2 = IsMinimized and SizePresets.MinimizedHeader or self.Defaults.Size;
 	local TargetPosition: UDim2 = IsMinimized and PositionPresets.MinimizedHeader or self.Defaults.Position;
 
-	TweenManager.Play(self.Frame, {
-		Size     = TargetSize,
-		Position = TargetPosition,
-	}, 0.4);
+	self:_CancelTransformTweens();
+	self:_TweenPosition(TargetPosition, 0.4);
+	self:_TweenSize(TargetSize, 0.4);
 end
 
 function WindowClass:RestoreDefaults(): ()
@@ -580,10 +740,9 @@ function WindowClass:RestoreDefaults(): ()
 		MinimizedValue.Value = false;
 	end
 
-	TweenManager.Play(self.Frame, {
-		Position = self.Defaults.Position,
-		Size     = self.Defaults.Size,
-	}, 0.35);
+	self:_CancelTransformTweens();
+	self:_TweenPosition(self.Defaults.Position, 0.35);
+	self:_TweenSize(self.Defaults.Size, 0.35);
 
 	if self.Defaults.AspectRatio then
 		local Constraint = EnsureAspectRatioConstraint(self.Frame);
@@ -593,6 +752,8 @@ function WindowClass:RestoreDefaults(): ()
 end
 
 function WindowClass:Destroy(): ()
+	self:_CancelTransformTweens();
+
 	self._Janitor:Destroy();
 end
 
@@ -606,12 +767,12 @@ function WindowManager.New(InterfaceRoot: Instance?, ClickSoundSource: (string |
 	local ManagerJanitor = Janitor.New();
 
 	local InstanceObject = {
-		_Root        = InterfaceRoot,
-		_ClickSound  = ClickSoundSource or ResolveDefaultClickSound(InterfaceRoot),
-		_Windows     = { },
+		_Root         = InterfaceRoot,
+		_ClickSound   = ClickSoundSource or ResolveDefaultClickSound(InterfaceRoot),
+		_Windows      = { },
 		_ViewportSize = Vector2.new(1920, 1080),
-		_Janitor     = ManagerJanitor,
-		_Destroyed   = false,
+		_Janitor      = ManagerJanitor,
+		_Destroyed    = false,
 	};
 
 	setmetatable(InstanceObject, WindowManager);
@@ -647,24 +808,53 @@ function WindowManager:RegisterWindow(WindowFrame: GuiObject, Configuration: Win
 
 	WindowJanitor:Add(OpenedSignal, 'Destroy');
 
+	local DefaultPosition: UDim2 = WindowFrame.Position;
+
+	if (DefaultPosition.Y.Scale >= 0.95) or (DefaultPosition.Y.Scale <= -0.5) then
+		DefaultPosition = UDim2.fromScale(0.5, 0.5);
+	end
+
 	local CapturedDefaults: WindowDefaults = {
-		Position    = WindowFrame.Position,
+		Position    = DefaultPosition,
 		Size        = WindowFrame.Size,
 		AspectRatio = CaptureAspectRatio(WindowFrame),
 	};
 
+	local StateFolder = WindowFrame:FindFirstChild('State');
+	local OpenedValue = StateFolder and StateFolder:FindFirstChild('Opened') or nil;
+	local InitialOpened: boolean;
+
+	if (ResolvedConfiguration.StartOpen ~= nil) then
+		InitialOpened = ResolvedConfiguration.StartOpen;
+	elseif OpenedValue and OpenedValue:IsA('BoolValue') then
+		InitialOpened = OpenedValue.Value;
+	else
+		InitialOpened = WindowFrame.Visible and (WindowFrame.Position.Y.Scale < 0.95);
+	end
+
+	if not InitialOpened then
+		WindowFrame.Visible = false;
+		WindowFrame.Position = PositionPresets.OffscreenBottom;
+	end
+
 	local HandleObject = {
-		Name           = WindowFrame.Name,
-		Frame          = WindowFrame,
-		Defaults       = CapturedDefaults,
-		OpenedChanged  = OpenedSignal,
-		_Manager       = self,
-		_Configuration = ResolvedConfiguration,
-		_Janitor       = WindowJanitor,
-		_Opened        = WindowFrame.Visible,
-		_Minimized     = false,
-		_IsPeeking     = false,
-		_IsDragging    = false,
+		Name                  = WindowFrame.Name,
+		Frame                 = WindowFrame,
+		Defaults              = CapturedDefaults,
+		OpenedChanged         = OpenedSignal,
+		_Manager              = self,
+		_Configuration        = ResolvedConfiguration,
+		_Janitor              = WindowJanitor,
+		_Opened               = InitialOpened,
+		_ProximityOpened      = false,
+		_InProximity          = false,
+		_DismissedInProximity = false,
+		_Minimized            = false,
+		_IsPeeking            = false,
+		_IsDragging           = false,
+		_PositionTween        = nil :: Tween?,
+		_SizeTween            = nil :: Tween?,
+		_LastPeekPosition     = nil :: UDim2?,
 	};
 
 	setmetatable(HandleObject, WindowClass);
@@ -696,7 +886,7 @@ function WindowManager:Open(WindowName: string): ()
 	local Handle = self:GetWindow(WindowName);
 
 	if Handle then
-		Handle:Open();
+		Handle:Open(false);
 	end
 end
 
@@ -704,7 +894,7 @@ function WindowManager:Close(WindowName: string): ()
 	local Handle = self:GetWindow(WindowName);
 
 	if Handle then
-		Handle:Close();
+		Handle:Close(false);
 	end
 end
 

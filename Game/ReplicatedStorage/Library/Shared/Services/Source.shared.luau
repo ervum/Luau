@@ -14,11 +14,13 @@ export type ServicesType = {
 		CollectionService |
 		DataStoreService |
 		Debris |
+		GuiService |
 		HttpService |
 		Lighting |
 		LocalizationService |
 		MarketplaceService |
 		MessagingService |
+		PhysicsService |
 		Players |
 		ProximityPromptService |
 		RunService |
@@ -54,11 +56,13 @@ local LegacyAliases: { [string]: string } = {
 	CS    = 'CollectionService',
 	DSS   = 'DataStoreService',
 	D     = 'Debris',
+	GS    = 'GuiService',
 	HTTP  = 'HttpService',
 	L     = 'Lighting',
 	LS    = 'LocalizationService',
 	MPS   = 'MarketplaceService',
 	MSS   = 'MessagingService',
+	PS    = 'PhysicsService',
 	P     = 'Players',
 	PPS   = 'ProximityPromptService',
 	RS    = 'RunService',

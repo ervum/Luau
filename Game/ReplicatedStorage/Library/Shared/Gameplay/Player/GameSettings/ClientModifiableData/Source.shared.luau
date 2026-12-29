@@ -2,6 +2,18 @@
 
 ---> Whitelist of client-modifiable player data fields and their allowed types/literal values for DataService validation.
 
+local ClientModifiableData: { [string]: ClientFieldRule } = {
+	Size                = 'UDim2',
+	Position            = 'UDim2',
+	ZIndex              = 'number',
+	Opened              = 'boolean',
+	Minimized           = 'boolean',
+	['Manually Opened'] = 'boolean',
+	['Manually Closed'] = 'boolean',
+};
+
+
+
 export type ClientFieldRule = (string | { any });
 
 
@@ -11,16 +23,6 @@ local Library = require(ReplicatedStorage.Library);
 
 local Table = Library.Module.Table;
 local GameSettings = Library.Module.GameSettings;
-
-local ClientModifiableData: { [string]: ClientFieldRule } = {
-	Size              = 'UDim2',
-	Position          = 'UDim2',
-	ZIndex            = 'number',
-	Opened            = 'boolean',
-	Minimized         = 'boolean',
-	['Manually Opened'] = 'boolean',
-	['Manually Closed'] = 'boolean',
-};
 
 local AllowedLanguages: { string } = {
 	'English',

@@ -2,6 +2,8 @@
 
 ---> Resolves the DataStore name from the place's Marketplace product info with safe Studio/offline fallback.
 
+local DefaultDatabaseName: string = 'OrbCompanionsDatabase';
+
 local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
@@ -10,8 +12,6 @@ local Blunderer = Library.Module.Blunderer;
 local Logger = Library.Module.Logger;
 
 local MarketplaceService = Services.MarketplaceService;
-
-local DefaultDatabaseName: string = 'OrbCompanionsDatabase';
 
 
 

@@ -2,6 +2,10 @@
 
 ---> Default player inventory matrix mapping Rarity -> AccessoryType -> AccessoryName -> 0 count.
 
+local HeroAccessories: HeroAccessoriesMatrix = { };
+
+
+
 export type HeroAccessoriesMatrix = {
 	[string]: {
 		[string]: {
@@ -18,8 +22,6 @@ local Library = require(ReplicatedStorage.Library);
 local Table = Library.Module.Table;
 local HeroAccessoriesIndex = Library.Module.HeroAccessoriesIndex;
 local Rarities = Library.Module.Rarities;
-
-local HeroAccessories: HeroAccessoriesMatrix = { };
 
 
 
