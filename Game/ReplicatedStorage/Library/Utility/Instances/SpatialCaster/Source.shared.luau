@@ -24,6 +24,8 @@ export type SweepHitboxConfiguration = {
 	FilterOptions:  SpatialFilterOptions?,
 	SignalType:     string?,
 	CharactersOnly: boolean?,
+	MaximumPierces: number?,
+	StopOnObstacle: boolean?,
 };
 
 export type SweepHitboxObject = {
@@ -57,6 +59,8 @@ local UserInputService = Services.UserInputService;
 local Workspace = Services.Workspace;
 
 local DefaultDistance: number = 1000.0;
+local DefaultMaximumPierces: number = 12;
+local IncludeStepEpsilon: number = 0.05;
 
 
 
@@ -158,24 +162,91 @@ function SweepHitboxClass:Start(): ()
 	table.clear(self._AlreadyHit);
 
 	local PreviousFrame: CFrame = ResolveAnchorCFrame(self._Anchor);
-	local RaycastParameters = BuildRaycastParameters(self._Configuration.FilterOptions, false);
-	local OverlapParameters = BuildOverlapParameters(self._Configuration.FilterOptions);
+	local Configuration: SweepHitboxConfiguration = self._Configuration;
+	local BoxSize: Vector3? = Configuration.BoxSize;
+	local CastRadius: number = Configuration.Radius or 1.5;
+	local CharactersOnly: boolean = (Configuration.CharactersOnly == true);
+	local StopOnObstacle: boolean = (Configuration.StopOnObstacle == true);
+	local MaximumPierces: number = math.max(1, math.floor(Configuration.MaximumPierces or DefaultMaximumPierces));
 
-	local function ProcessPart(HitPart: BasePart, HitPosition: Vector3): ()
-		if self._Configuration.CharactersOnly then
+	local RaycastParameters = BuildRaycastParameters(Configuration.FilterOptions, false);
+	local OverlapParameters = BuildOverlapParameters(Configuration.FilterOptions);
+	local IsExcludeMode: boolean = (RaycastParameters.FilterType == Enum.RaycastFilterType.Exclude);
+	local IncludeList: { Instance }? = if not IsExcludeMode
+		then table.clone(RaycastParameters.FilterDescendantsInstances)
+		else nil;
+
+	local function ExcludeFromSwing(TargetInstance: Instance): (boolean)
+		if IsExcludeMode then
+			RaycastParameters:AddToFilter(TargetInstance);
+			OverlapParameters:AddToFilter(TargetInstance);
+
+			return true;
+		elseif IncludeList then
+			local DirectIndex: number? = table.find(IncludeList, TargetInstance);
+
+			if DirectIndex then
+				table.remove(IncludeList, DirectIndex);
+				RaycastParameters.FilterDescendantsInstances = IncludeList;
+				OverlapParameters.FilterDescendantsInstances = IncludeList;
+
+				return true;
+			end
+		end
+
+		return false;
+	end
+
+	local function ProcessPart(HitPart: BasePart, HitPosition: Vector3): (Instance?, boolean)
+		if CharactersOnly then
 			local Character = FindAliveCharacter(HitPart);
 
-			if Character and not self._AlreadyHit[Character] then
+			if not Character then
+				return nil, false;
+			end
+
+			local FilteredOut: boolean = ExcludeFromSwing(Character);
+
+			if not self._AlreadyHit[Character] then
 				self._AlreadyHit[Character] = true;
 				self.Hit:Fire(Character, HitPart, HitPosition);
 			end
-		elseif not self._AlreadyHit[HitPart] then
+
+			return Character, FilteredOut;
+		end
+
+		local FilteredOut: boolean = ExcludeFromSwing(HitPart);
+
+		if not self._AlreadyHit[HitPart] then
 			self._AlreadyHit[HitPart] = true;
 			self.Hit:Fire(HitPart, HitPart, HitPosition);
 		end
+
+		return HitPart, FilteredOut;
 	end
 
-	local Handle = Pulse.Start({
+	local function ScanOverlap(TargetFrame: CFrame): ()
+		local OverlappingParts: { BasePart };
+
+		if BoxSize then
+			OverlappingParts = Workspace:GetPartBoundsInBox(TargetFrame, BoxSize, OverlapParameters);
+		else
+			OverlappingParts = Workspace:GetPartBoundsInRadius(TargetFrame.Position, CastRadius, OverlapParameters);
+		end
+
+		for _: number, Part in OverlappingParts do
+			if self._Destroyed or not self._Running then return end
+
+			ProcessPart(Part, TargetFrame.Position);
+		end
+	end
+
+	---> Catch any targets already intersecting the hitbox at the moment Start() is called.
+	ScanOverlap(PreviousFrame);
+
+	if self._Destroyed or not self._Running then return end
+
+	local Handle = Pulse.Raw.Start({
 		Method = function(): ()
 			if not self._Anchor.Parent then
 				self:Stop();
@@ -185,50 +256,83 @@ function SweepHitboxClass:Start(): ()
 
 			local CurrentFrame: CFrame = ResolveAnchorCFrame(self._Anchor);
 			local Displacement: Vector3 = (CurrentFrame.Position - PreviousFrame.Position);
+			local TotalDistance: number = Displacement.Magnitude;
 
-			if (Displacement.Magnitude > 0.001) then
-				local CastResult: RaycastResult?;
+			if (TotalDistance > 0.001) then
+				local DirectionUnit: Vector3 = (Displacement / TotalDistance);
+				local TraveledDistance: number = 0.0;
+				local BlockedByObstacle: boolean = false;
 
-				if self._Configuration.BoxSize then
-					CastResult = Workspace:Blockcast(PreviousFrame, self._Configuration.BoxSize, Displacement, RaycastParameters);
-				else
-					CastResult = Workspace:Spherecast(PreviousFrame.Position, (self._Configuration.Radius or 1.5), Displacement, RaycastParameters);
+				for _: number = 1, MaximumPierces do
+					if self._Destroyed or not self._Running then break end
+					if IncludeList and (#IncludeList == 0) then break end
+
+					local CastResult: RaycastResult?;
+
+					if IsExcludeMode then
+						if BoxSize then
+							CastResult = Workspace:Blockcast(PreviousFrame, BoxSize, Displacement, RaycastParameters);
+						else
+							CastResult = Workspace:Spherecast(PreviousFrame.Position, CastRadius, Displacement, RaycastParameters);
+						end
+					else
+						local RemainingDistance: number = (TotalDistance - TraveledDistance);
+
+						if (RemainingDistance <= 0.001) then break end
+
+						local StepOffset: Vector3 = (DirectionUnit * TraveledDistance);
+						local StepDisplacement: Vector3 = (DirectionUnit * RemainingDistance);
+
+						if BoxSize then
+							CastResult = Workspace:Blockcast((PreviousFrame + StepOffset), BoxSize, StepDisplacement, RaycastParameters);
+						else
+							CastResult = Workspace:Spherecast((PreviousFrame.Position + StepOffset), CastRadius, StepDisplacement, RaycastParameters);
+						end
+					end
+
+					if not CastResult then break end
+
+					local HitInstance: Instance = CastResult.Instance;
+					local ResolvedTarget: Instance? = nil;
+					local FilteredOut: boolean = false;
+
+					if HitInstance:IsA('BasePart') then
+						ResolvedTarget, FilteredOut = ProcessPart(HitInstance, CastResult.Position);
+
+						if not ResolvedTarget then
+							if StopOnObstacle then
+								BlockedByObstacle = true;
+
+								break;
+							end
+
+							if IsExcludeMode then
+								RaycastParameters:AddToFilter(HitInstance);
+							end
+						end
+					elseif IsExcludeMode then
+						RaycastParameters:AddToFilter(HitInstance);
+					end
+
+					if not IsExcludeMode and not FilteredOut then
+						TraveledDistance += (math.max(CastResult.Distance, 0.0) + IncludeStepEpsilon);
+
+						if (TraveledDistance >= TotalDistance) then break end
+					end
 				end
 
-				if CastResult and CastResult.Instance:IsA('BasePart') then
-					ProcessPart(CastResult.Instance, CastResult.Position);
-				end
-
-				---> Also check endpoint overlap so multiple targets clustered in a single sweep step are all registered.
-				local EndOverlaps: { BasePart };
-
-				if self._Configuration.BoxSize then
-					EndOverlaps = Workspace:GetPartBoundsInBox(CurrentFrame, self._Configuration.BoxSize, OverlapParameters);
-				else
-					EndOverlaps = Workspace:GetPartBoundsInRadius(CurrentFrame.Position, (self._Configuration.Radius or 1.5), OverlapParameters);
-				end
-
-				for _: number, Part in EndOverlaps do
-					ProcessPart(Part, CurrentFrame.Position);
+				---> Also check endpoint overlap so rotated sweeps and clustered endpoint targets are all registered.
+				if not BlockedByObstacle and self._Running and not self._Destroyed then
+					ScanOverlap(CurrentFrame);
 				end
 			else
-				local OverlappingParts: { BasePart };
-
-				if self._Configuration.BoxSize then
-					OverlappingParts = Workspace:GetPartBoundsInBox(CurrentFrame, self._Configuration.BoxSize, OverlapParameters);
-				else
-					OverlappingParts = Workspace:GetPartBoundsInRadius(CurrentFrame.Position, (self._Configuration.Radius or 1.5), OverlapParameters);
-				end
-
-				for _: number, Part in OverlappingParts do
-					ProcessPart(Part, CurrentFrame.Position);
-				end
+				ScanOverlap(CurrentFrame);
 			end
 
 			PreviousFrame = CurrentFrame;
 		end,
 		Await      = 0.0,
-		SignalType = self._Configuration.SignalType or 'Heartbeat',
+		SignalType = Configuration.SignalType or 'Heartbeat',
 	});
 
 	self._Janitor:Add(Handle, 'Stop', 'SweepPulse');
