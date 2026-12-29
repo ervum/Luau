@@ -8,8 +8,9 @@ All library modules resolve dependencies cleanly through `ReplicatedStorage/Libr
 
 1. Install and run [Silicon](https://github.com/ervum/Silicon) ([Creator Store plugin `130303466729127`](https://create.roblox.com/store/asset/130303466729127)):
    ```bash
-   python Silicon.py Import -p "C:\Dev\Luau\Game"
+   python Silicon.py --Target "C:\Dev\Luau\Game"
    ```
+   Then in Roblox Studio's Silicon plugin UI, confirm the target folder is `C:\Dev\Luau\Game` (or `C:\Dev\Luau`) and trigger Import/Sync from the plugin.
 2. Or drag any folder under `Game/ReplicatedStorage/Library/` into an existing place—each module uses `--!strict` Luau and clean DataModel metadata (`Properties.yaml`).
 
 ---
