@@ -262,7 +262,7 @@ function Mathematics.Abbreviate(RawNumber: number, Decimals: number?): (string)
 	end
 
 	if (math.abs(RawNumber) == math.huge) then
-		return (RawNumber < 0.0) and '-{INFINITE}' or '{INFINITE}';
+		return (RawNumber < 0.0) and '-Infinite' or 'Infinite';
 	end
 
 	local DecimalCount: number = math.max(0, math.floor(Decimals or 0));
@@ -291,7 +291,7 @@ function Mathematics.Abbreviate(RawNumber: number, Decimals: number?): (string)
 	end
 
 	if not SelectedEntry then
-		return `{SignPrefix}{'{INFINITE}'}`;
+		return `{SignPrefix}Infinite`;
 	end
 
 	local Scaled: number = (math.floor(((AbsoluteValue / SelectedEntry.Value) * ScaleFactor) + 1e-9) / ScaleFactor);
@@ -303,7 +303,7 @@ function Mathematics.Abbreviate(RawNumber: number, Decimals: number?): (string)
 		return `{SignPrefix}{Abbreviation}{SelectedEntry.Suffix}`;
 	end
 
-	return `{SignPrefix}{'{INFINITE}'}`;
+	return `{SignPrefix}Infinite`;
 end
 
 function Mathematics.Deabbreviate(InputText: string): (number?)

@@ -108,7 +108,7 @@ function Typewriter.LoadTranslator(TargetPlayer: Player?): (Translator?)
 	return ActiveTranslator;
 end
 
-function Typewriter.LoadTranslatorAsync(TargetPlayer: Player?): (any)
+function Typewriter.LoadTranslatorAsynchronously(TargetPlayer: Player?): (any)
 	return Spawner.Run(function(): (Translator)
 		local Loaded = Typewriter.LoadTranslator(TargetPlayer);
 
@@ -213,7 +213,7 @@ function Typewriter.Typewrite(Label: TextLabel, NewText: string, CharacterDelay:
 	end
 end
 
-function Typewriter.TypewriteAsync(Label: TextLabel, NewText: string, CharacterDelay: number?): (any)
+function Typewriter.TypewriteAsynchronously(Label: TextLabel, NewText: string, CharacterDelay: number?): (any)
 	return Promiser.New(function(Resolve: (() -> ()), Reject: ((any) -> ()), OnCancel: ((() -> ()) -> (boolean))): ()
 		local Cancelled: boolean = false;
 

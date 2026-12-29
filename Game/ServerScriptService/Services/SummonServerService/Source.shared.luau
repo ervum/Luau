@@ -26,7 +26,7 @@ local Rarities: { GachaEntry } = Library.Module('Rarities') or { };
 local HeroAccessoriesIndex: { GachaEntry } = Library.Module('HeroAccessoriesIndex') or { };
 local Languages: { [string]: { [string]: string } } = Library.Module('Languages') or { };
 
-local KickOnMaxExceeded: boolean = false;
+local KickOnMaximumExceeded: boolean = false;
 local SummonEngine: any = nil;
 
 
@@ -102,7 +102,7 @@ local SummonServerService = Constructor.Service({
 				if (FailureReason == 'ExceededMaximumSummonCount') then
 					Logger.Warn(`{RequestingPlayer.Name} exceeded maximum summon count ({AmountSummoned} > {MaximumSummoning}).`, 'SummonServerService');
 
-					if KickOnMaxExceeded then
+					if KickOnMaximumExceeded then
 						RequestingPlayer:Kick(GetLocalizedMessage(Store, 'MultiSummoning Maximum Exceeded'));
 					end
 				end

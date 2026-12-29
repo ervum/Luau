@@ -1,6 +1,6 @@
 --!strict
 
----> Automatic server-to-client state replicator syncing DataConstructor stores via Heartbeat-batched delta patches.
+---> Automatic server-to-client state replicator synchronizing DataConstructor stores via Heartbeat-batched delta patches.
 
 local Replicator = { };
 
@@ -19,6 +19,7 @@ local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
 local Services = Library.Module.Services;
+local Enumerated = Library.Module.Enumerated;
 local DataConstructor = Library.Module.DataConstructor;
 local Blink = Library.Module.Blink;
 local Observer = Library.Module.Observer;
@@ -40,8 +41,6 @@ local DeltaEndpoint = Blink.Define({
 	Schema = { 'String', 'Table' },
 });
 
-local NilSentinel: string = '{REPLICATOR_NIL}';
-
 local ServerChannels: { [string]: any } = { };
 local ClientStores: { [string]: any } = { };
 local ClientStoreReady = Signal.New();
@@ -58,14 +57,19 @@ local function EnsureServerFlushLoop(): ()
 	Pulse.Start({
 		Method = function(): ()
 			for ChannelName: string, ChannelRecord in ServerChannels do
-				if next(ChannelRecord.PendingDeltas) then
-					local DeltaBatch = ChannelRecord.PendingDeltas;
-					ChannelRecord.PendingDeltas = { };
+				if next(ChannelRecord.PendingChanges) or next(ChannelRecord.PendingRemovals) then
+					local DeltaPacket = {
+						Updated = ChannelRecord.PendingChanges,
+						Removed = ChannelRecord.PendingRemovals,
+					};
+
+					ChannelRecord.PendingChanges = { };
+					ChannelRecord.PendingRemovals = { };
 
 					if ChannelRecord.Target then
-						DeltaEndpoint:FireClient(ChannelRecord.Target, ChannelName, DeltaBatch);
+						DeltaEndpoint:FireClient(ChannelRecord.Target, ChannelName, DeltaPacket);
 					else
-						DeltaEndpoint:FireAllClients(ChannelName, DeltaBatch);
+						DeltaEndpoint:FireAllClients(ChannelName, DeltaPacket);
 					end
 				end
 			end
@@ -108,14 +112,21 @@ local function EnsureClientListener(): ()
 		end
 	end);
 
-	DeltaEndpoint:OnClientEvent(function(ChannelName: string, DeltaBatch: { [string]: any }): ()
+	DeltaEndpoint:OnClientEvent(function(ChannelName: string, DeltaPacket: { [string]: any }): ()
 		local TargetStore = ClientStores[ChannelName];
 
 		if not TargetStore then return end
 
-		for DotPath: string, EncodedValue: any in DeltaBatch do
-			local ResolvedValue: any = (EncodedValue == NilSentinel) and nil or EncodedValue;
-			TargetStore:Set(DotPath, ResolvedValue);
+		if (typeof(DeltaPacket.Updated) == 'table') then
+			for DotPath: string, UpdatedValue: any in DeltaPacket.Updated do
+				TargetStore:Set(DotPath, UpdatedValue);
+			end
+		end
+
+		if (typeof(DeltaPacket.Removed) == 'table') then
+			for DotPath: string in DeltaPacket.Removed do
+				TargetStore:Set(DotPath, nil);
+			end
 		end
 	end);
 end
@@ -139,11 +150,12 @@ function Replicator.Publish(ChannelName: string, Store: any, TargetPlayer: Playe
 	local ChannelJanitor = Janitor.New();
 
 	local ChannelRecord: any = {
-		Name          = ChannelName,
-		Store         = Store,
-		Target        = TargetPlayer,
-		PendingDeltas = { } :: { [string]: any },
-		_Janitor      = ChannelJanitor,
+		Name            = ChannelName,
+		Store           = Store,
+		Target          = TargetPlayer,
+		PendingChanges  = { } :: { [string]: any },
+		PendingRemovals = { } :: { [string]: boolean },
+		_Janitor        = ChannelJanitor,
 	};
 
 	function ChannelRecord:Destroy(): ()
@@ -154,9 +166,10 @@ function Replicator.Publish(ChannelName: string, Store: any, TargetPlayer: Playe
 		ChannelJanitor:Destroy();
 	end
 
-	ChannelJanitor:Add(Store.Changed:Connect(function(DotPath: string, NewValue: any): ()
-		if (DotPath == '*') then
-			ChannelRecord.PendingDeltas = { };
+	ChannelJanitor:Add(Store.Changed:Connect(function(DotPath: any, NewValue: any): ()
+		if (DotPath == Enumerated.DataConstructor.AllPaths) then
+			ChannelRecord.PendingChanges = { };
+			ChannelRecord.PendingRemovals = { };
 
 			if TargetPlayer then
 				SnapshotEndpoint:FireClient(TargetPlayer, ChannelName, Store:Snapshot());
@@ -167,7 +180,13 @@ function Replicator.Publish(ChannelName: string, Store: any, TargetPlayer: Playe
 			return;
 		end
 
-		ChannelRecord.PendingDeltas[DotPath] = (NewValue == nil) and NilSentinel or NewValue;
+		if (NewValue == nil) then
+			ChannelRecord.PendingChanges[DotPath] = nil;
+			ChannelRecord.PendingRemovals[DotPath] = true;
+		else
+			ChannelRecord.PendingRemovals[DotPath] = nil;
+			ChannelRecord.PendingChanges[DotPath] = NewValue;
+		end
 	end), 'Disconnect');
 
 	ServerChannels[ChannelName] = ChannelRecord;
@@ -193,8 +212,8 @@ function Replicator.GetStore(ChannelName: string): (any?)
 	return Record and Record.Store or nil;
 end
 
-function Replicator.WaitForStoreAsync(ChannelName: string, TimeoutSeconds: number?): (any)
-	Ensurer.Assert(RunService:IsClient(), 'Replicator.WaitForStoreAsync() may only be called on the client.');
+function Replicator.WaitForStoreAsynchronously(ChannelName: string, TimeoutSeconds: number?): (any)
+	Ensurer.Assert(RunService:IsClient(), 'Replicator.WaitForStoreAsynchronously() may only be called on the client.');
 	Ensurer.Rules({
 		{ ChannelName, 'string' },
 		{ TimeoutSeconds, 'number?' },
@@ -220,7 +239,7 @@ function Replicator.WaitForStoreAsync(ChannelName: string, TimeoutSeconds: numbe
 end
 
 function Replicator.WaitForStore(ChannelName: string, TimeoutSeconds: number?): (any?)
-	local Success: boolean, LoadedStore: any = Replicator.WaitForStoreAsync(ChannelName, TimeoutSeconds):Await();
+	local Success: boolean, LoadedStore: any = Replicator.WaitForStoreAsynchronously(ChannelName, TimeoutSeconds):Await();
 
 	if Success then
 		return LoadedStore;

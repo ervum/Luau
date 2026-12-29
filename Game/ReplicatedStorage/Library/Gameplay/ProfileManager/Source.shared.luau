@@ -27,30 +27,30 @@ export type ProfileManagerConfiguration = {
 };
 
 export type ProfileObject = {
-	Key:          string,
-	Store:        any,
-	MetaData:     { [string]: any },
-	SessionEnded: any,
-	IsActive:     ((self: ProfileObject) -> (boolean)),
-	Save:         ((self: ProfileObject) -> (boolean)),
-	SaveAsync:    ((self: ProfileObject) -> (any)),
-	Release:      ((self: ProfileObject) -> (boolean)),
-	ReleaseAsync: ((self: ProfileObject) -> (any)),
+	Key:                   string,
+	Store:                 any,
+	MetaData:              { [string]: any },
+	SessionEnded:          any,
+	IsActive:              ((self: ProfileObject) -> (boolean)),
+	Save:                  ((self: ProfileObject) -> (boolean)),
+	SaveAsynchronously:    ((self: ProfileObject) -> (any)),
+	Release:               ((self: ProfileObject) -> (boolean)),
+	ReleaseAsynchronously: ((self: ProfileObject) -> (any)),
 };
 
 export type ProfileManagerObject = {
-	Start:               ((self: ProfileManagerObject) -> (ProfileManagerObject)),
-	LoadProfile:         ((self: ProfileManagerObject, Key: string) -> (ProfileObject?)),
-	LoadProfileAsync:    ((self: ProfileManagerObject, Key: string) -> (any)),
-	GetProfile:          ((self: ProfileManagerObject, Key: string) -> (ProfileObject?)),
-	ListVersions:        ((self: ProfileManagerObject, Key: string, SortDirection: Enum.SortDirection?, MinimumDate: number?, MaximumDate: number?, PageSize: number?) -> ({ VersionEntry })),
-	ListVersionsAsync:   ((self: ProfileManagerObject, Key: string, SortDirection: Enum.SortDirection?, MinimumDate: number?, MaximumDate: number?, PageSize: number?) -> (any)),
-	GetVersion:          ((self: ProfileManagerObject, Key: string, VersionIdentifier: string) -> ({ [string]: any }?)),
-	GetVersionAsync:     ((self: ProfileManagerObject, Key: string, VersionIdentifier: string) -> (any)),
-	RestoreVersion:      ((self: ProfileManagerObject, Key: string, VersionIdentifier: string, ForceOverrideLock: boolean?) -> (boolean)),
-	RestoreVersionAsync: ((self: ProfileManagerObject, Key: string, VersionIdentifier: string, ForceOverrideLock: boolean?) -> (any)),
-	ReleaseAll:          ((self: ProfileManagerObject) -> ()),
-	Destroy:             ((self: ProfileManagerObject) -> ()),
+	Start:                        ((self: ProfileManagerObject) -> (ProfileManagerObject)),
+	LoadProfile:                  ((self: ProfileManagerObject, Key: string) -> (ProfileObject?)),
+	LoadProfileAsynchronously:    ((self: ProfileManagerObject, Key: string) -> (any)),
+	GetProfile:                   ((self: ProfileManagerObject, Key: string) -> (ProfileObject?)),
+	ListVersions:                 ((self: ProfileManagerObject, Key: string, SortDirection: Enum.SortDirection?, MinimumDate: number?, MaximumDate: number?, PageSize: number?) -> ({ VersionEntry })),
+	ListVersionsAsynchronously:   ((self: ProfileManagerObject, Key: string, SortDirection: Enum.SortDirection?, MinimumDate: number?, MaximumDate: number?, PageSize: number?) -> (any)),
+	GetVersion:                   ((self: ProfileManagerObject, Key: string, VersionIdentifier: string) -> ({ [string]: any }?)),
+	GetVersionAsynchronously:     ((self: ProfileManagerObject, Key: string, VersionIdentifier: string) -> (any)),
+	RestoreVersion:               ((self: ProfileManagerObject, Key: string, VersionIdentifier: string, ForceOverrideLock: boolean?) -> (boolean)),
+	RestoreVersionAsynchronously: ((self: ProfileManagerObject, Key: string, VersionIdentifier: string, ForceOverrideLock: boolean?) -> (any)),
+	ReleaseAll:                   ((self: ProfileManagerObject) -> ()),
+	Destroy:                      ((self: ProfileManagerObject) -> ()),
 };
 
 type SessionLockRecord = {
@@ -132,7 +132,7 @@ function ProfileHandleClass:Save(): (boolean)
 	return self._Manager:_WriteProfile(self, false);
 end
 
-function ProfileHandleClass:SaveAsync(): (any)
+function ProfileHandleClass:SaveAsynchronously(): (any)
 	return Spawner.Run(function(): (boolean)
 		local Saved: boolean = self:Save();
 
@@ -161,7 +161,7 @@ function ProfileHandleClass:Release(): (boolean)
 	return Saved;
 end
 
-function ProfileHandleClass:ReleaseAsync(): (any)
+function ProfileHandleClass:ReleaseAsynchronously(): (any)
 	return Spawner.Run(function(): (boolean)
 		return self:Release();
 	end);
@@ -231,7 +231,7 @@ function ProfileManager.AwardBadge(TargetPlayer: Player, BadgeIdentifier: number
 	return AwardSuccess;
 end
 
-function ProfileManager.AwardBadgeAsync(TargetPlayer: Player, BadgeIdentifier: number): (any)
+function ProfileManager.AwardBadgeAsynchronously(TargetPlayer: Player, BadgeIdentifier: number): (any)
 	return Spawner.Run(function(): (boolean)
 		return ProfileManager.AwardBadge(TargetPlayer, BadgeIdentifier);
 	end);
@@ -364,7 +364,7 @@ function ProfileManager:Start(): (ProfileManagerObject)
 	return (self :: any) :: ProfileManagerObject;
 end
 
-function ProfileManager:LoadProfileAsync(Key: string): (any)
+function ProfileManager:LoadProfileAsynchronously(Key: string): (any)
 	return Spawner.Run(function(): (ProfileObject)
 		local Loaded = self:LoadProfile(Key);
 
@@ -552,7 +552,7 @@ function ProfileManager:ListVersions(
 	return CollectedVersions;
 end
 
-function ProfileManager:ListVersionsAsync(
+function ProfileManager:ListVersionsAsynchronously(
 	Key:           string,
 	SortDirection: Enum.SortDirection?,
 	MinimumDate:   number?,
@@ -587,7 +587,7 @@ function ProfileManager:GetVersion(Key: string, VersionIdentifier: string): ({ [
 	return Envelope.Data or Envelope;
 end
 
-function ProfileManager:GetVersionAsync(Key: string, VersionIdentifier: string): (any)
+function ProfileManager:GetVersionAsynchronously(Key: string, VersionIdentifier: string): (any)
 	return Spawner.Run(function(): ({ [string]: any })
 		local Snapshot = self:GetVersion(Key, VersionIdentifier);
 
@@ -663,7 +663,7 @@ function ProfileManager:RestoreVersion(Key: string, VersionIdentifier: string, F
 	return WriteSuccess;
 end
 
-function ProfileManager:RestoreVersionAsync(Key: string, VersionIdentifier: string, ForceOverrideLock: boolean?): (any)
+function ProfileManager:RestoreVersionAsynchronously(Key: string, VersionIdentifier: string, ForceOverrideLock: boolean?): (any)
 	return Spawner.Run(function(): (boolean)
 		local Restored: boolean = self:RestoreVersion(Key, VersionIdentifier, ForceOverrideLock);
 

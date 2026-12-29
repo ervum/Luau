@@ -38,13 +38,13 @@ export type TerrainSample = {
 };
 
 export type TerrainGeneratorObject = {
-	Seed:          number,
-	SampleHeight:  ((self: TerrainGeneratorObject, GridX: number, GridZ: number) -> (number)),
-	SampleBiome:   ((self: TerrainGeneratorObject, NormalizedHeight: number) -> (Enum.Material, Color3)),
-	Generate:      ((self: TerrainGeneratorObject, SeedOverride: number?) -> (Model)),
-	GenerateAsync: ((self: TerrainGeneratorObject, SeedOverride: number?) -> (any)),
-	Clear:         ((self: TerrainGeneratorObject) -> (TerrainGeneratorObject)),
-	Destroy:       ((self: TerrainGeneratorObject) -> ()),
+	Seed:                   number,
+	SampleHeight:           ((self: TerrainGeneratorObject, GridX: number, GridZ: number) -> (number)),
+	SampleBiome:            ((self: TerrainGeneratorObject, NormalizedHeight: number) -> (Enum.Material, Color3)),
+	Generate:               ((self: TerrainGeneratorObject, SeedOverride: number?) -> (Model)),
+	GenerateAsynchronously: ((self: TerrainGeneratorObject, SeedOverride: number?) -> (any)),
+	Clear:                  ((self: TerrainGeneratorObject) -> (TerrainGeneratorObject)),
+	Destroy:                ((self: TerrainGeneratorObject) -> ()),
 };
 
 
@@ -59,7 +59,7 @@ local Mathematics = Library.Module.Mathematics;
 local Cacher = Library.Module.Cacher;
 local Ensurer = Library.Module.Ensurer;
 
-local Workspace = Services.WS;
+local Workspace = Services.Workspace;
 
 local DefaultBiomes: { BiomeDefinition } = {
 	{ MaximumNormalizedHeight = 0.25, Material = Enum.Material.Sand,  Color = Color3.fromRGB(218, 198, 146) },
@@ -177,7 +177,7 @@ function TerrainGenerator:Clear(): (TerrainGeneratorObject)
 	return (self :: any) :: TerrainGeneratorObject;
 end
 
-function TerrainGenerator:GenerateAsync(SeedOverride: number?): (any)
+function TerrainGenerator:GenerateAsynchronously(SeedOverride: number?): (any)
 	return Promiser.New(function(Resolve: ((Model) -> ()), Reject: ((any) -> ()), OnCancel: ((() -> ()) -> (boolean))): ()
 		local Cancelled: boolean = false;
 

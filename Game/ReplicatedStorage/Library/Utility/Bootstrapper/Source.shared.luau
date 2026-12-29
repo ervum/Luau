@@ -179,25 +179,25 @@ end
 
 
 
----> Supports both Bootstrapper.Register(Mod) and fluent Bootstrapper:Register(Mod) chaining.
+---> Supports both Bootstrapper.Register(Module) and fluent Bootstrapper:Register(Module) chaining.
 function Bootstrapper.Register(
-	FirstArg:         any,
-	SecondArg:        any,
-	ThirdArg:         any,
-	FourthArg:        any
+	FirstArgument:  any,
+	SecondArgument: any,
+	ThirdArgument:  any,
+	FourthArgument: any
 ): (any)
 	local ModuleTable: BootstrapperModule;
 	local NameOverride: string?;
 	local PriorityOverride: number?;
 
-	if (FirstArg == Bootstrapper) then
-		ModuleTable = SecondArg;
-		NameOverride = ThirdArg;
-		PriorityOverride = FourthArg;
+	if (FirstArgument == Bootstrapper) then
+		ModuleTable = SecondArgument;
+		NameOverride = ThirdArgument;
+		PriorityOverride = FourthArgument;
 	else
-		ModuleTable = FirstArg;
-		NameOverride = SecondArg;
-		PriorityOverride = ThirdArg;
+		ModuleTable = FirstArgument;
+		NameOverride = SecondArgument;
+		PriorityOverride = ThirdArgument;
 	end
 
 	Ensurer.Rules({
@@ -219,8 +219,8 @@ function Bootstrapper.Register(
 	return Bootstrapper;
 end
 
-function Bootstrapper.RegisterList(FirstArg: any, SecondArg: any?): (any)
-	local Modules: { BootstrapperModule } = if (FirstArg == Bootstrapper) then SecondArg else FirstArg;
+function Bootstrapper.RegisterList(FirstArgument: any, SecondArgument: any?): (any)
+	local Modules: { BootstrapperModule } = if (FirstArgument == Bootstrapper) then SecondArgument else FirstArgument;
 
 	Ensurer.Rules({
 		{ Modules, 'table' },
@@ -233,8 +233,8 @@ function Bootstrapper.RegisterList(FirstArg: any, SecondArg: any?): (any)
 	return Bootstrapper;
 end
 
-function Bootstrapper.Start(FirstArg: any?, SecondArg: any?): (any)
-	local Options: StartOptions? = if (FirstArg == Bootstrapper) then SecondArg else FirstArg;
+function Bootstrapper.Start(FirstArgument: any?, SecondArgument: any?): (any)
+	local Options: StartOptions? = if (FirstArgument == Bootstrapper) then SecondArgument else FirstArgument;
 
 	if ActiveBootPromise then
 		return ActiveBootPromise;
@@ -287,10 +287,10 @@ function Bootstrapper.Start(FirstArg: any?, SecondArg: any?): (any)
 							return;
 						end
 					elseif Promiser.Is(ResultOrError) then
-						local Ok: boolean, InnerError: any = (ResultOrError :: any):Await();
+						local Succeeded: boolean, InnerError: any = (ResultOrError :: any):Await();
 
-						if not Ok then
-							Logger.Warn(`Async Start() rejected for '{Entry.Name}': {tostring(InnerError)}`, 'Bootstrapper');
+						if not Succeeded then
+							Logger.Warn(`Asynchronous Start() rejected for '{Entry.Name}': {tostring(InnerError)}`, 'Bootstrapper');
 
 							if FailFast then
 								RejectStart(InnerError);
@@ -309,9 +309,9 @@ function Bootstrapper.Start(FirstArg: any?, SecondArg: any?): (any)
 
 		if (#StartPromises > 0) then
 			local CombinedPromise = FailFast and Promiser.All(StartPromises) or Promiser.AllSettled(StartPromises);
-			local AllOk: boolean, FailureReason: any = CombinedPromise:Await();
+			local AllSucceeded: boolean, FailureReason: any = CombinedPromise:Await();
 
-			if not AllOk and FailFast then
+			if not AllSucceeded and FailFast then
 				IsBooting = false;
 				Reject(FailureReason);
 
@@ -332,8 +332,8 @@ function Bootstrapper.Start(FirstArg: any?, SecondArg: any?): (any)
 	return ActiveBootPromise;
 end
 
-function Bootstrapper.Boot(FirstArg: any?, SecondArg: any?): (any)
-	return Bootstrapper.Start(FirstArg, SecondArg);
+function Bootstrapper.Boot(FirstArgument: any?, SecondArgument: any?): (any)
+	return Bootstrapper.Start(FirstArgument, SecondArgument);
 end
 
 function Bootstrapper.Shutdown(): (any)

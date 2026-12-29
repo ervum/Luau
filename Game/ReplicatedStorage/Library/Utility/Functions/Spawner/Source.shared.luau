@@ -17,7 +17,7 @@ export type RetryOptions = {
 };
 
 export type BatchOptions = {
-	MaxConcurrency:      number?,
+	MaximumConcurrency:  number?,
 	BatchSize:           number?,
 	YieldBetweenBatches: boolean?,
 	StaggerSeconds:      number?,
@@ -270,9 +270,9 @@ function Spawner.Retry(Callback: (( ... any) -> ( ... any)), Options: RetryOptio
 					end
 
 					if ShouldRetry then
-						local CheckOk: boolean, AllowRetry: any = pcall(ShouldRetry, ErrorReason, AttemptNumber);
+						local CheckSucceeded: boolean, AllowRetry: any = pcall(ShouldRetry, ErrorReason, AttemptNumber);
 
-						if not CheckOk or not AllowRetry then
+						if not CheckSucceeded or not AllowRetry then
 							Reject(ErrorReason);
 
 							return;
@@ -317,13 +317,13 @@ function Spawner.Batch<T>(
 	end
 
 	local ResolvedOptions: BatchOptions = Options or { };
-	local MaxConcurrency: number = math.max(1, math.floor(ResolvedOptions.MaxConcurrency or 0));
+	local MaximumConcurrency: number = math.max(1, math.floor(ResolvedOptions.MaximumConcurrency or 0));
 	local BatchSize: number = math.max(1, math.floor(ResolvedOptions.BatchSize or 32));
 	local YieldBetweenBatches: boolean = (ResolvedOptions.YieldBetweenBatches ~= false);
 	local StaggerSeconds: number = math.max(0.0, (ResolvedOptions.StaggerSeconds or 0.0));
 
-	---> Bounded concurrent worker pool mode when MaxConcurrency is explicitly provided.
-	if (ResolvedOptions.MaxConcurrency ~= nil) then
+	---> Bounded concurrent worker pool mode when MaximumConcurrency is explicitly provided.
+	if (ResolvedOptions.MaximumConcurrency ~= nil) then
 		return Promiser.New(function(Resolve: (( ... any) -> ()), Reject: (( ... any) -> ()), OnCancel: ((() -> ()) -> (boolean))): ()
 			local Results: { [number]: any } = table.create(TotalItems);
 			local ActivePromises: { [any]: boolean } = { };
@@ -381,7 +381,7 @@ function Spawner.Batch<T>(
 				);
 			end
 
-			local InitialWorkers: number = math.min(MaxConcurrency, TotalItems);
+			local InitialWorkers: number = math.min(MaximumConcurrency, TotalItems);
 
 			for _: number = 1, InitialWorkers do
 				LaunchNext();
@@ -407,11 +407,11 @@ function Spawner.Batch<T>(
 				end
 
 				if Promiser.Is(Value) then
-					local Ok: boolean, Unpacked: any = (Value :: any):Await();
+					local Succeeded: boolean, Unpacked: any = (Value :: any):Await();
 
 					if Cancelled then return end
 
-					if not Ok then
+					if not Succeeded then
 						Reject(Unpacked);
 
 						return;

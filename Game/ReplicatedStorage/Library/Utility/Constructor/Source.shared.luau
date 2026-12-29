@@ -9,25 +9,25 @@ local Constructor = { };
 export type MixinDefinition = { [string]: any };
 
 export type ClassDefinition = {
-	Name:           string,
-	Extends:        any?,
-	Mixins:         { MixinDefinition }?,
-	Defaults:       { [string]: any }?,
-	AutoJanitor:    boolean?,
-	AutoScope:      boolean?,
-	AutoSignals:    { string }?,
-	Lifecycle:      boolean?,
-	AsyncLifecycle: boolean?,
-	AsyncMethods:   { string }?,
-	BindMethods:    boolean?,
-	Methods:        { [string]: (( ... any) -> ( ... any)) }?,
-	Initialize:     ((self: any, ... any) -> ())?,
-	OnStart:        ((self: any, ... any) -> ( ... any))?,
-	OnStop:         ((self: any, ... any) -> ( ... any))?,
-	OnDestroy:      ((self: any) -> ())?,
+	Name:                  string,
+	Extends:               any?,
+	Mixins:                { MixinDefinition }?,
+	Defaults:              { [string]: any }?,
+	AutoJanitor:           boolean?,
+	AutoScope:             boolean?,
+	AutoSignals:           { string }?,
+	Lifecycle:             boolean?,
+	AsynchronousLifecycle: boolean?,
+	AsynchronousMethods:   { string }?,
+	BindMethods:           boolean?,
+	Methods:               { [string]: (( ... any) -> ( ... any)) }?,
+	Initialize:            ((self: any, ... any) -> ())?,
+	OnStart:               ((self: any, ... any) -> ( ... any))?,
+	OnStop:                ((self: any, ... any) -> ( ... any))?,
+	OnDestroy:             ((self: any) -> ())?,
 };
 
-export type ServiceEndpointSpec = {
+export type ServiceEndpointSpecification = {
 	Name:             string?,
 	Schema:           { string }?,
 	Unreliable:       boolean?,
@@ -40,7 +40,7 @@ export type ServiceDefinition = {
 	Name:        string,
 	Priority:    number?,
 	AutoSignals: { string }?,
-	Client:      { [string]: ServiceEndpointSpec }?,
+	Client:      { [string]: ServiceEndpointSpecification }?,
 	Initialize:  ((self: any) -> ())?,
 	Start:       ((self: any) -> ())?,
 	Shutdown:    ((self: any) -> ())?,
@@ -76,7 +76,7 @@ local Ensurer = Library.Module.Ensurer;
 
 
 
-local TableOpsMixin: MixinDefinition = {
+local TableOperationsMixin: MixinDefinition = {
 	Find = function(self: any, DotPath: string, Disambiguate: boolean?): (any)
 		return Table.Find(self, DotPath, Disambiguate);
 	end,
@@ -105,8 +105,8 @@ local SerializableMixin: MixinDefinition = {
 };
 
 Constructor.Mixins = {
-	TableOps     = TableOpsMixin,
-	Serializable = SerializableMixin,
+	TableOperations = TableOperationsMixin,
+	Serializable    = SerializableMixin,
 };
 
 
@@ -147,17 +147,17 @@ local function BuildBlueprint(Definition: ClassDefinition, ParentBlueprint: any?
 
 	local ClassName: string = Definition.Name;
 	local BaseBlueprint: any = ParentBlueprint or Definition.Extends;
-	local HasLifecycle: boolean = (Definition.Lifecycle == true) or (Definition.AsyncLifecycle == true);
-	local IsAsyncLifecycle: boolean = (Definition.AsyncLifecycle == true);
+	local HasLifecycle: boolean = (Definition.Lifecycle == true) or (Definition.AsynchronousLifecycle == true);
+	local IsAsynchronousLifecycle: boolean = (Definition.AsynchronousLifecycle == true);
 	local UseJanitor: boolean = (Definition.AutoJanitor ~= false) and (Definition.AutoJanitor == true or HasLifecycle or (Definition.AutoSignals ~= nil));
-	local UseScope: boolean = (Definition.AutoScope == true) or IsAsyncLifecycle;
+	local UseScope: boolean = (Definition.AutoScope == true) or IsAsynchronousLifecycle;
 	local ShouldBindMethods: boolean = (Definition.BindMethods == true);
 	local AutoSignalNames: { string } = Definition.AutoSignals or { };
-	local AsyncMethodSet: { [string]: boolean } = { };
+	local AsynchronousMethodSet: { [string]: boolean } = { };
 
-	if Definition.AsyncMethods then
-		for _: number, MethodName: string in Definition.AsyncMethods do
-			AsyncMethodSet[MethodName] = true;
+	if Definition.AsynchronousMethods then
+		for _: number, MethodName: string in Definition.AsynchronousMethods do
+			AsynchronousMethodSet[MethodName] = true;
 		end
 	end
 
@@ -190,7 +190,7 @@ local function BuildBlueprint(Definition: ClassDefinition, ParentBlueprint: any?
 
 	if Definition.Methods then
 		for MethodName: string, MethodFunction in Definition.Methods do
-			if AsyncMethodSet[MethodName] then
+			if AsynchronousMethodSet[MethodName] then
 				ClassTable[MethodName] = Spawner.Wrap(MethodFunction);
 			else
 				ClassTable[MethodName] = MethodFunction;
@@ -203,15 +203,15 @@ local function BuildBlueprint(Definition: ClassDefinition, ParentBlueprint: any?
 			return false;
 		end
 
-		local Meta: any = getmetatable(Candidate);
+		local Metatable: any = getmetatable(Candidate);
 
-		while Meta do
-			if (Meta == ClassTable) then
+		while Metatable do
+			if (Metatable == ClassTable) then
 				return true;
 			end
 
-			local ParentMeta: any = getmetatable(Meta);
-			Meta = (typeof(ParentMeta) == 'table') and ParentMeta.__index or nil;
+			local ParentMetatable: any = getmetatable(Metatable);
+			Metatable = (typeof(ParentMetatable) == 'table') and ParentMetatable.__index or nil;
 		end
 
 		return false;
@@ -288,7 +288,7 @@ local function BuildBlueprint(Definition: ClassDefinition, ParentBlueprint: any?
 	end
 
 	if HasLifecycle then
-		if IsAsyncLifecycle then
+		if IsAsynchronousLifecycle then
 			function ClassTable:Start( ...: any): (any)
 				if self._Destroyed then
 					return Promiser.Reject(`[{ClassName}] Cannot start a destroyed instance.`);
@@ -452,8 +452,8 @@ local function BuildBlueprint(Definition: ClassDefinition, ParentBlueprint: any?
 		return InstanceObject;
 	end
 
-	function ClassTable.Extend(SubDefinition: ClassDefinition): (any)
-		local MergedDefinition: ClassDefinition = CopyDictionary(SubDefinition) :: any;
+	function ClassTable.Extend(SubclassDefinition: ClassDefinition): (any)
+		local MergedDefinition: ClassDefinition = CopyDictionary(SubclassDefinition) :: any;
 		MergedDefinition.Extends = ClassTable;
 
 		return BuildBlueprint(MergedDefinition, ClassTable);
@@ -503,7 +503,7 @@ local function BuildSingletonModule(Definition: (ServiceDefinition | ControllerD
 	end
 
 	local AutoSignalNames: { string } = Definition.AutoSignals or { };
-	local ClientSpecs = IsService and (Definition :: ServiceDefinition).Client or nil;
+	local ClientSpecifications = IsService and (Definition :: ServiceDefinition).Client or nil;
 	local UserInitialize = Definition.Initialize;
 	local UserStart = Definition.Start;
 	local UserShutdown = Definition.Shutdown;
@@ -539,23 +539,23 @@ local function BuildSingletonModule(Definition: (ServiceDefinition | ControllerD
 			ModuleObject._Janitor:Add(CreatedSignal, 'Destroy');
 		end
 
-		if ClientSpecs then
-			for EndpointKey: string, Spec in ClientSpecs do
-				local EndpointName: string = Spec.Name or `{Definition.Name}_{EndpointKey}`;
+		if ClientSpecifications then
+			for EndpointKey: string, Specification in ClientSpecifications do
+				local EndpointName: string = Specification.Name or `{Definition.Name}_{EndpointKey}`;
 
-				if Spec.IsFunction then
+				if Specification.IsFunction then
 					ModuleObject.Client[EndpointKey] = Blink.DefineFunction({
 						Name             = EndpointName,
-						Schema           = Spec.Schema :: any,
-						RateLimitSeconds = Spec.RateLimitSeconds,
+						Schema           = Specification.Schema :: any,
+						RateLimitSeconds = Specification.RateLimitSeconds,
 					});
 				else
 					ModuleObject.Client[EndpointKey] = Blink.Define({
 						Name             = EndpointName,
-						Schema           = Spec.Schema :: any,
-						Unreliable       = Spec.Unreliable,
-						UseBinaryBuffer  = Spec.UseBinaryBuffer,
-						RateLimitSeconds = Spec.RateLimitSeconds,
+						Schema           = Specification.Schema :: any,
+						Unreliable       = Specification.Unreliable,
+						UseBinaryBuffer  = Specification.UseBinaryBuffer,
+						RateLimitSeconds = Specification.RateLimitSeconds,
 					});
 				end
 			end

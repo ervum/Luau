@@ -46,11 +46,15 @@ local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
 local Services = Library.Module.Services;
+local Enumerated = Library.Module.Enumerated;
 local Promiser = Library.Module.Promiser;
 local Blunderer = Library.Module.Blunderer;
 local Ensurer = Library.Module.Ensurer;
 
 local RunService = Services.RunService;
+local PulseFlags = Enumerated.Pulse;
+
+Pulse.Flags = PulseFlags;
 
 local ValidRunServiceSignals: { [string]: boolean } = {
 	Heartbeat      = true,
@@ -157,7 +161,7 @@ local function CreatePulse(Options: PulseOptions): (PulseHandle)
 	local TimeoutTriggered: boolean = false;
 	local TimeoutExhausted: boolean = false;
 
-	local ControlFlags: { [string]: boolean } = { };
+	local ControlFlags: { [any]: boolean } = { };
 	local LastResults: { any } = { };
 	local TimeoutResults: { any }? = nil;
 	local WaitingThreads: { thread } = { };
@@ -199,7 +203,7 @@ local function CreatePulse(Options: PulseOptions): (PulseHandle)
 		TimeoutElapsed += DeltaTime;
 		Elapsed += DeltaTime;
 
-		if (Elapsed >= AwaitInterval) and not ControlFlags['{STOP UNTIL TIMEOUT}'] then
+		if (Elapsed >= AwaitInterval) and not ControlFlags[PulseFlags.StopUntilTimeout] then
 			Elapsed = (AwaitInterval > 0.0) and (Elapsed % AwaitInterval) or 0.0;
 
 			local CallArguments, CallCount = BuildCallArguments((PassDeltaTimeFlags[1] == true), DeltaTime, BaseArguments, nil);
@@ -208,7 +212,7 @@ local function CreatePulse(Options: PulseOptions): (PulseHandle)
 			if StepPacked[1] then
 				LastResults = { table.unpack(StepPacked, 2, StepPacked.n) };
 
-				if next(LastResults) and (typeof(LastResults[1]) == 'table') and LastResults[1]['{RETURNED ARGUMENTS}'] then
+				if next(LastResults) and (typeof(LastResults[1]) == 'table') and LastResults[1][PulseFlags.ReturnedArguments] then
 					ControlFlags = LastResults[1];
 					table.remove(LastResults, 1);
 				end
@@ -224,7 +228,7 @@ local function CreatePulse(Options: PulseOptions): (PulseHandle)
 				TimeoutExhausted = true;
 			end
 
-			if ControlFlags['{NO TIMEOUT}'] then
+			if ControlFlags[PulseFlags.NoTimeout] then
 				StopInternal();
 
 				return;

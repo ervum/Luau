@@ -7,7 +7,7 @@ Promiser.__index = Promiser;
 
 
 
-export type PromiseStatus = 'Started' | 'Resolved' | 'Rejected' | 'Cancelled';
+export type PromiseStatus = any;
 
 export type SettledResult = {
 	Status: PromiseStatus,
@@ -33,8 +33,13 @@ export type PromiserObject = {
 local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
+local Enumerated = Library.Module.Enumerated;
 local Ensurer = Library.Module.Ensurer;
 local Logger = Library.Module.Logger;
+
+local PromiseStatus = Enumerated.PromiseStatus;
+
+Promiser.Status = PromiseStatus;
 
 
 
@@ -60,7 +65,7 @@ function Promiser.New(
 	});
 
 	local InstanceObject = {
-		_Status          = 'Started' :: PromiseStatus,
+		_Status          = PromiseStatus.Started :: PromiseStatus,
 		_Values          = nil :: { n: number, [number]: any }?,
 		_Queued          = { } :: { (() -> ()) },
 		_CancelHooks     = { } :: { (() -> ()) },
@@ -72,7 +77,7 @@ function Promiser.New(
 	setmetatable(InstanceObject, Promiser);
 
 	local function Finalize(NewStatus: PromiseStatus, ...: any): ()
-		if (InstanceObject._Status ~= 'Started') then return end
+		if (InstanceObject._Status ~= PromiseStatus.Started) then return end
 
 		InstanceObject._Status = NewStatus;
 		InstanceObject._Values = table.pack( ... );
@@ -84,7 +89,7 @@ function Promiser.New(
 			task.spawn(Handler);
 		end
 
-		if (NewStatus == 'Rejected') and InstanceObject._Unhandled and (#Handlers == 0) then
+		if (NewStatus == PromiseStatus.Rejected) and InstanceObject._Unhandled and (#Handlers == 0) then
 			task.defer(function(): ()
 				if InstanceObject._Unhandled then
 					local StoredValues = InstanceObject._Values;
@@ -96,13 +101,13 @@ function Promiser.New(
 	end
 
 	local function Resolve( ...: any): ()
-		if (InstanceObject._Status ~= 'Started') then return end
+		if (InstanceObject._Status ~= PromiseStatus.Started) then return end
 
 		local FirstValue: any = select(1, ... );
 
 		if Promiser.Is(FirstValue) then
 			if (FirstValue == InstanceObject) then
-				Finalize('Rejected', '[Promiser] Cannot resolve a promise with itself.');
+				Finalize(PromiseStatus.Rejected, '[Promiser] Cannot resolve a promise with itself.');
 
 				return;
 			end
@@ -111,13 +116,13 @@ function Promiser.New(
 
 			ChildPromise:AndThen(
 				function( ...: any): ()
-					Finalize('Resolved', ... );
+					Finalize(PromiseStatus.Resolved, ... );
 				end,
 				function( ...: any): ()
-					Finalize('Rejected', ... );
+					Finalize(PromiseStatus.Rejected, ... );
 				end
 			):Finally(function(ChildStatus: PromiseStatus): ()
-				if (ChildStatus == 'Cancelled') then
+				if (ChildStatus == PromiseStatus.Cancelled) then
 					(InstanceObject :: any):Cancel();
 				end
 			end);
@@ -125,11 +130,11 @@ function Promiser.New(
 			return;
 		end
 
-		Finalize('Resolved', ... );
+		Finalize(PromiseStatus.Resolved, ... );
 	end
 
 	local function Reject( ...: any): ()
-		Finalize('Rejected', ... );
+		Finalize(PromiseStatus.Rejected, ... );
 	end
 
 	local function OnCancel(Hook: (() -> ())): (boolean)
@@ -137,11 +142,11 @@ function Promiser.New(
 			{ Hook, 'function' },
 		});
 
-		if (InstanceObject._Status == 'Cancelled') then
+		if (InstanceObject._Status == PromiseStatus.Cancelled) then
 			pcall(Hook);
 
 			return true;
-		elseif (InstanceObject._Status == 'Started') then
+		elseif (InstanceObject._Status == PromiseStatus.Started) then
 			table.insert(InstanceObject._CancelHooks, Hook);
 		end
 
@@ -534,14 +539,14 @@ function Promiser.AllSettled(Promises: { PromiserObject }): (PromiserObject)
 
 			ChildPromise:AndThen(
 				function(FirstValue: any): ()
-					RecordResult('Resolved', FirstValue);
+					RecordResult(PromiseStatus.Resolved, FirstValue);
 				end,
 				function(ErrorValue: any): ()
-					RecordResult('Rejected', ErrorValue);
+					RecordResult(PromiseStatus.Rejected, ErrorValue);
 				end
 			):Finally(function(ChainStatus: PromiseStatus): ()
-				if (ChainStatus == 'Cancelled') then
-					RecordResult('Cancelled', nil);
+				if (ChainStatus == PromiseStatus.Cancelled) then
+					RecordResult(PromiseStatus.Cancelled, nil);
 				end
 			end);
 		end
@@ -595,9 +600,9 @@ function Promiser:GetStatus(): (PromiseStatus)
 end
 
 function Promiser:Cancel(): ()
-	if (self._Status ~= 'Started') then return end
+	if (self._Status ~= PromiseStatus.Started) then return end
 
-	self._Status = 'Cancelled';
+	self._Status = PromiseStatus.Cancelled;
 	self._Unhandled = false;
 
 	if self._Thread and (coroutine.running() ~= self._Thread) and (coroutine.status(self._Thread) ~= 'dead') then
@@ -647,7 +652,7 @@ function Promiser:AndThen(
 
 			local CurrentStatus: PromiseStatus = self._Status;
 
-			if (CurrentStatus == 'Cancelled') then
+			if (CurrentStatus == PromiseStatus.Cancelled) then
 				if ChildPromise then
 					ChildPromise:Cancel();
 				end
@@ -657,16 +662,16 @@ function Promiser:AndThen(
 
 			local Handler: (( ... any) -> ( ... any))? = nil;
 
-			if (CurrentStatus == 'Resolved') then
+			if (CurrentStatus == PromiseStatus.Resolved) then
 				Handler = OnResolve;
-			elseif (CurrentStatus == 'Rejected') then
+			elseif (CurrentStatus == PromiseStatus.Rejected) then
 				Handler = OnReject;
 			end
 
 			local StoredValues = self._Values;
 
 			if not Handler then
-				if (CurrentStatus == 'Resolved') then
+				if (CurrentStatus == PromiseStatus.Resolved) then
 					if StoredValues then
 						Resolve(table.unpack(StoredValues, 1, StoredValues.n));
 					else
@@ -698,7 +703,7 @@ function Promiser:AndThen(
 			ReleaseConsumer(true);
 		end);
 
-		if (self._Status == 'Started') then
+		if (self._Status == PromiseStatus.Started) then
 			table.insert(self._Queued, Dispatch);
 		else
 			task.defer(Dispatch);
@@ -792,13 +797,13 @@ function Promiser:Finally(OnFinally: ((PromiseStatus) -> ( ... any))): (Promiser
 			end
 
 			local function PropagateOutcome(): ()
-				if (CurrentStatus == 'Resolved') then
+				if (CurrentStatus == PromiseStatus.Resolved) then
 					if StoredValues then
 						Resolve(table.unpack(StoredValues, 1, StoredValues.n));
 					else
 						Resolve();
 					end
-				elseif (CurrentStatus == 'Rejected') then
+				elseif (CurrentStatus == PromiseStatus.Rejected) then
 					if StoredValues then
 						Reject(table.unpack(StoredValues, 1, StoredValues.n));
 					else
@@ -811,7 +816,7 @@ function Promiser:Finally(OnFinally: ((PromiseStatus) -> ( ... any))): (Promiser
 
 			if Promiser.Is(HookResult) then
 				(HookResult :: PromiserObject):AndThen(PropagateOutcome, Reject):Finally(function(HookStatus: PromiseStatus): ()
-					if (HookStatus == 'Cancelled') and ChildPromise then
+					if (HookStatus == PromiseStatus.Cancelled) and ChildPromise then
 						ChildPromise:Cancel();
 					end
 				end);
@@ -824,7 +829,7 @@ function Promiser:Finally(OnFinally: ((PromiseStatus) -> ( ... any))): (Promiser
 			ReleaseConsumer(true);
 		end);
 
-		if (self._Status == 'Started') then
+		if (self._Status == PromiseStatus.Started) then
 			table.insert(self._Queued, Dispatch);
 		else
 			task.defer(Dispatch);
@@ -835,7 +840,7 @@ function Promiser:Finally(OnFinally: ((PromiseStatus) -> ( ... any))): (Promiser
 end
 
 function Promiser:AwaitStatus(): (PromiseStatus, ... any)
-	if (self._Status == 'Started') then
+	if (self._Status == PromiseStatus.Started) then
 		local WaitingThread: thread = coroutine.running();
 
 		table.insert(self._Queued, function(): ()
@@ -852,8 +857,8 @@ function Promiser:AwaitStatus(): (PromiseStatus, ... any)
 	local CurrentStatus: PromiseStatus = self._Status;
 	local StoredValues = self._Values;
 
-	if (CurrentStatus == 'Cancelled') then
-		return 'Cancelled', 'Cancelled';
+	if (CurrentStatus == PromiseStatus.Cancelled) then
+		return PromiseStatus.Cancelled, PromiseStatus.Cancelled;
 	end
 
 	if StoredValues then
@@ -867,7 +872,7 @@ function Promiser:Await(): (boolean, ... any)
 	local Results = table.pack(self:AwaitStatus());
 	local Status: PromiseStatus = Results[1];
 
-	if (Status == 'Resolved') then
+	if (Status == PromiseStatus.Resolved) then
 		return true, table.unpack(Results, 2, Results.n);
 	end
 
@@ -878,11 +883,11 @@ function Promiser:Expect(): ( ... any)
 	local Results = table.pack(self:AwaitStatus());
 	local Status: PromiseStatus = Results[1];
 
-	if (Status == 'Resolved') then
+	if (Status == PromiseStatus.Resolved) then
 		return table.unpack(Results, 2, Results.n);
 	end
 
-	error(tostring(Results[2] or `Promise ended with status '{Status}'.`), 2);
+	error(tostring(Results[2] or `Promise ended with status '{tostring(Status)}'.`), 2);
 end
 
 

@@ -63,7 +63,7 @@ function GetPlayer.Resolve(TargetPlayer: Player?, TimeoutSeconds: number?): (Pla
 	return ResolvedPlayer, Character, ValidHumanoid, ValidRootPart, Workspace.CurrentCamera;
 end
 
-function GetPlayer.ResolveAsync(TargetPlayer: Player?, TimeoutSeconds: number?): (any)
+function GetPlayer.ResolveAsynchronously(TargetPlayer: Player?, TimeoutSeconds: number?): (any)
 	return Spawner.Run(function(): (Player?, Model?, Humanoid?, BasePart?, Camera?)
 		return GetPlayer.Resolve(TargetPlayer, TimeoutSeconds);
 	end);

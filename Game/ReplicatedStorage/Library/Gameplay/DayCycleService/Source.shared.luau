@@ -30,7 +30,7 @@ local Pulse = Library.Module.Pulse;
 local Typewriter = Library.Module.Typewriter;
 local Ensurer = Library.Module.Ensurer;
 
-local Lighting = Services.L;
+local Lighting = Services.Lighting;
 
 local SecondsPerDay: number = 86400;
 

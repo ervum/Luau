@@ -1,6 +1,6 @@
 # Luau
 
-Modular `--!strict` Luau game framework, runtime utilities, Knit-style async chaining (`Promiser`, `Spawner`, `Constructor`, `Bootstrapper`), UI systems, and procedural generators for Roblox Studio, exported in [Silicon](https://github.com/ervum/Silicon) DataModel format (`Game/`).
+Modular `--!strict` Luau game framework, runtime utilities, Knit-style asynchronous chaining (`Promiser`, `Spawner`, `Constructor`, `Bootstrapper`, `Enumerated`), UI systems, and procedural generators for Roblox Studio, exported in [Silicon](https://github.com/ervum/Silicon) DataModel format (`Game/`).
 
 All library modules resolve dependencies cleanly through `ReplicatedStorage/Library` with zero `_G` globals, pairing `Constructor.Service` server modules and `Constructor.Controller` client modules via prioritized, chainable `Bootstrapper` lifecycles.
 
@@ -14,7 +14,7 @@ All library modules resolve dependencies cleanly through `ReplicatedStorage/Libr
 
 ---
 
-## Architecture (`Game/`, 93 `.luau` files, ~18.2k lines)
+## Architecture (`Game/`, 94 `.luau` files, ~18.2k lines)
 
 ### `Game/ReplicatedStorage/Library/`
 Core loader (`Source.shared.luau`, 708 lines): unified lazy-loading module, communication, `Instance`, `CollectionService` tag, and GUI locator (`Library.Module.*`, `Library.Communication.*`, `Library.Instance.*`, `Library.Tagged.*`, `Library.GUI.*`).
@@ -26,30 +26,30 @@ Core loader (`Source.shared.luau`, 708 lines): unified lazy-loading module, comm
   - `PerformanceHUD`: Top-center client performance pill displaying rolling-window FPS and live server Ping with fluent `:Show()`/`:Hide()`/`:Toggle()`.
   - `ProximityController`: `Observer`-driven continuous distance peek/auto-open UI (`Proximity Aura` / `Interaction Region`) & throttled zone audio/banner controller.
   - `SoundManager`: `SoundGroup` bus mixer with fluent bus controls, 2D/3D one-shots, pitch jitter, `DebrisGobbler` cleanup, and duplicate-safe music crossfading.
-  - `TweenManager`: GUI tween utilities with `Offset`-preserving resizing, cancellable wiggles, and Promise-backed `PlayAsync`/`ResizeAsync`/`RotateAsync`.
+  - `TweenManager`: GUI tween utilities with `Offset`-preserving resizing, cancellable wiggles, and Promise-backed `PlayAsynchronously`/`ResizeAsynchronously`/`RotateAsynchronously`.
   - `VFX`: Typed `Promiser`-backed camera/instance `Shake` and Bezier `Cutscene` controller.
 
-- **`Utility/` (25 modules across async primitives, OOP construction, functions, instances, math & tables):**
-  - **Async, Lifecycle & OOP:**
-    - `Promiser`: Cancellable Promises with Knit-style `:Then()`, `:Tap()`, `:Catch()`, `:Finally()`, `:Timeout()`, `:Expect()`, `:AwaitStatus()`, plus `.Defer()`, `.FromEvent()`, `.Any()`, `.All()`, `.AllSettled()`, `.Race()`, and `.Retry()`.
-    - `Spawner`: Asynchronous task spawner & concurrency toolkit (`Run`/`Spawn`, `Defer`, `Delay`, `Wrap`, `WaitFor`, `FromEvent`, `Retry` with exponential backoff, bounded/frame-budgeted `Batch`, and auto-pruning `CreateScope()` task groups).
-    - `Constructor`: Modern OOP `Class` / `Service` / `Controller` factory supporting single inheritance (`Extends`/`Extend`), opt-in mixins (`TableOps`, `Serializable`), automatic `_Janitor` / `Spawner` `_Scope` / `AutoSignals`, Knit-style `AsyncLifecycle` (`:Start():Then():Catch()`), declarative `Client` `Blink` endpoints, `Deconstruct`/`Clone`, and opt-in `BindMethods`.
+- **`Utility/` (25 modules across asynchronous primitives, OOP construction, functions, instances, math & tables):**
+  - **Asynchronous, Lifecycle & OOP:**
+    - `Promiser`: Cancellable Promises with Knit-style `:Then()`, `:Tap()`, `:Catch()`, `:Finally()`, `:Timeout()`, `:Expect()`, `:AwaitStatus()`, plus `.Try()`, `.Defer()`, `.FromEvent()`, `.Any()`, `.All()`, `.AllSettled()`, `.Race()`, `.Retry()`, and frozen `Enumerated.PromiseStatus` states.
+    - `Spawner`: Asynchronous task spawner & concurrency toolkit (`Run`/`Spawn`, `Defer`, `Delay`, `Wrap`, `WaitFor`, `FromEvent`, `Retry` with exponential backoff, bounded `MaximumConcurrency` / frame-budgeted `Batch`, and auto-pruning `CreateScope()` task groups).
+    - `Constructor`: Modern OOP `Class` / `Service` / `Controller` factory supporting single inheritance (`Extends`/`Extend`), opt-in mixins (`TableOperations`, `Serializable`), automatic `_Janitor` / `Spawner` `_Scope` / `AutoSignals`, Knit-style `AsynchronousLifecycle` (`:Start():Then():Catch()`), declarative `Client` `Blink` endpoints, `Deconstruct`/`Clone`, and opt-in `BindMethods`.
     - `Bootstrapper`: Fluent `Register`/`RegisterList` + `Promiser`-returning `Start()`/`Boot()`, `WhenBooted()`, reverse-order `Shutdown()`, and prioritized `game:BindToClose` hooks.
-  - **Architecture & State:** `Blink` (schema-validated, rate-limited, buffer-capable networking with `InvokeServerAsync`/`InvokeClientAsync`), `DataConstructor` (reactive dot-path typed state container), `ECS` (Entity-Component-System world with fluent `:RegisterSystem():Start()`), `Observer` (self-cleaning tag/player/character/attribute/property/child observers), `Replicator` (`Heartbeat`-batched delta state sync with `WaitForStoreAsync`), `Serializer` (lossless Roblox DataType + JSON codec), `Signal` (pooled coroutine linked-list signal with `:WaitAsync()`), `StateMachine` (typed FSM with guarded transitions & fluent `:StartUpdating()`), `Janitor` (lifecycle cleanup), and `Table` (776-line consolidated PascalCase deep clone/compare/freeze/merge/dot-path/flatten/expand/shuffle library).
-  - **Functions & Runtime:** `Benchmarker` (warmup + sparse-arg micro-benchmarker), `Blunderer` (protected calls with sparse nil preservation), `Ensurer` (typed assertions & rules), `Pulse` (`RunService` interval/timeout/`RenderStep` scheduler with lazy `:ToPromise()`/`:Then()`/`:Catch()`/`:Finally()`), `Chronometrist` (`Workspace:GetServerTimeNow()` UTC clock with optional HTTP `Date` half-RTT calibration, `SynchronizeAsync()`, daily UTC keys, and countdown formatting), `Logger`, `Typewriter` (grapheme-safe typewriting with `TypewriteAsync`/`LoadTranslatorAsync`, fuzzy matching, localization).
-  - **Instances & Math:** `Debouncer` (`os.clock()` cooldown tracker), `GetPlayer` (`Resolve` & `ResolveAsync`), `SpatialCaster` (raycasts, cursor/screen casts, AoE detection, swept-hitbox melee engine, rotated OBB world bounds, Box/Cylinder/Ball containment, and 5-point grounded floor sampling), and `Mathematics` (combinatorics, Bezier interpolation, formatting, durations, seeded `Random.new()` streams).
+  - **Architecture & State:** `Blink` (schema-validated, rate-limited, buffer-capable networking with `InvokeServerAsynchronously`/`InvokeClientAsynchronously`), `DataConstructor` (reactive dot-path typed state container), `ECS` (Entity-Component-System world with fluent `:RegisterSystem():Start()`), `Observer` (self-cleaning tag/player/character/attribute/property/child observers), `Replicator` (`Heartbeat`-batched structured delta state synchronization with `WaitForStoreAsynchronously`), `Serializer` (lossless Roblox DataType + JSON codec), `Signal` (pooled coroutine linked-list signal with `:WaitAsynchronously()`), `StateMachine` (typed FSM with guarded transitions & fluent `:StartUpdating()`), `Janitor` (lifecycle cleanup), and `Table` (consolidated PascalCase deep clone/compare/freeze/merge/dot-path/flatten/expand/shuffle library using `Enumerated.Table` sentinels).
+  - **Functions & Runtime:** `Benchmarker` (warmup + sparse-argument micro-benchmarker), `Blunderer` (protected calls with sparse nil preservation), `Ensurer` (typed assertions & rules), `Pulse` (`RunService` interval/timeout/`RenderStep` scheduler with `Enumerated.Pulse` control flags and lazy `:ToPromise()`/`:Then()`/`:Catch()`/`:Finally()`), `Chronometrist` (`Workspace:GetServerTimeNow()` UTC clock with optional HTTP `Date` half-RTT calibration, `SynchronizeAsynchronously()`, daily UTC keys, and countdown formatting), `Logger`, `Typewriter` (grapheme-safe typewriting with `TypewriteAsynchronously`/`LoadTranslatorAsynchronously`, fuzzy matching, localization).
+  - **Instances & Math:** `Debouncer` (`os.clock()` cooldown tracker), `GetPlayer` (`Resolve` & `ResolveAsynchronously`), `SpatialCaster` (raycasts, cursor/screen casts, AoE detection, swept-hitbox melee engine, rotated OBB world bounds, Box/Cylinder/Ball containment, and 5-point grounded floor sampling), and `Mathematics` (combinatorics, Bezier interpolation, formatting, durations, seeded `Random.new()` streams).
 
 - **`Gameplay/` (6 modules):**
-  - `ProfileManager`: Session-locked DataStore persistence with `MessagingService` lock handoff, DataStore Versioning rollback, `Pulse` autosave, `BadgeService` awards, and non-breaking `*Async` Promise counterparts.
+  - `ProfileManager`: Session-locked DataStore persistence with `MessagingService` lock handoff, DataStore Versioning rollback, `Pulse` autosave, `BadgeService` awards, and non-breaking `*Asynchronously` Promise counterparts.
   - `RegionSpawnerService`: Reusable grounded region spawner with 5-point floor sampling, spacing avoidance, leak-free managed replenish pools, and optional rising/floating item tweens.
   - `CodesService`, `DayCycleService`, `SoftShutdownService`, `SummonService`.
 
 - **`Generators/` (2 modules):**
-  - `ObbyMapGenerator`: Seeded procedural obby generator with 3D bounding-box and vertical drop-skip corridor checks, `Cacher` construction, `Observer`-managed checkpoints, and `GenerateAsync`/`ResetAsync`.
-  - `TerrainGenerator`: Seeded multi-octave fBm (`math.noise`) grid terrain generator with configurable biomes, cancellation-safe batching, and cancellable `GenerateAsync`.
+  - `ObbyMapGenerator`: Seeded procedural obby generator with 3D bounding-box and vertical drop-skip corridor checks, `Cacher` construction, `Observer`-managed checkpoints, and `GenerateAsynchronously`/`ResetAsynchronously`.
+  - `TerrainGenerator`: Seeded multi-octave fBm (`math.noise`) grid terrain generator with configurable biomes, cancellation-safe batching, and cancellable `GenerateAsynchronously`.
 
-- **`Shared/` (30 modules):**
-  - `Services` (lazy service locator), `Constants/` (`CoordinateFrames`, `Dimensions`, `NumberNames`, `NumberOrdinals`, `NumberSuffixes`, `Settings`, `TimeSuffixes`), and `Gameplay/` typed schemas (`Codes`, `DatabaseName`, `Inventory/*`, `Player/*`, `Universe/*` + `UniverseIndex`).
+- **`Shared/` (31 modules):**
+  - `Services` (full-name lazy service locator), `Constants/` (`CoordinateFrames`, `Dimensions`, `Enumerated`, `NumberNames`, `NumberOrdinals`, `NumberSuffixes`, `Settings`, `TimeSuffixes`), and `Gameplay/` typed schemas (`Codes`, `DatabaseName`, `Inventory/*`, `Player/*`, `Universe/*` + `UniverseIndex`).
 
 - **`Adapted/` (5 credited third-party modules modified by Ervum):**
   - `HugeInteger` (adapted from `bigint.lua` by `empyreuma` + `123eee555`), `Cacher` (by `ToldFable`), `ViewportFitter` (`ViewportModel` by `EgoMoose`), and `DebrisGobbler` + `BinaryHeap` (by `verret001`). Original authors are credited at the top of each file.
@@ -74,11 +74,11 @@ local Spawner = Library.Module.Spawner;
 local Chronometrist = Library.Module.Chronometrist;
 
 local Arena = Constructor.Class({
-	Name           = 'Arena',
-	AutoJanitor    = true,
-	AsyncLifecycle = true,
-	AutoSignals    = { 'WaveStarted' },
-	Defaults       = { Wave = 0, DayKey = '' },
+	Name                  = 'Arena',
+	AutoJanitor           = true,
+	AsynchronousLifecycle = true,
+	AutoSignals           = { 'WaveStarted' },
+	Defaults              = { Wave = 0, DayKey = '' },
 
 	OnStart = function(self: any): ()
 		self.Wave = 1;
@@ -99,8 +99,8 @@ Match:Start()
 
 Bootstrapper.RegisterList({ MyServiceA, MyServiceB })
 	:Start()
-	:Then(function(ElapsedMs: number): ()
-		print(`Booted in {string.format('%.1f', ElapsedMs)}ms`);
+	:Then(function(ElapsedMilliseconds: number): ()
+		print(`Booted in {string.format('%.1f', ElapsedMilliseconds)}ms`);
 	end)
 	:Catch(warn);
 ```

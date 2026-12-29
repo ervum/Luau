@@ -48,14 +48,14 @@ export type EndpointObject = {
 };
 
 export type FunctionEndpointObject = {
-	Name:              string,
-	InvokeServer:      ((self: FunctionEndpointObject, ... any) -> ( ... any)),
-	InvokeServerAsync: ((self: FunctionEndpointObject, ... any) -> (any)),
-	InvokeClient:      ((self: FunctionEndpointObject, TargetPlayer: Player, ... any) -> ( ... any)),
-	InvokeClientAsync: ((self: FunctionEndpointObject, TargetPlayer: Player, ... any) -> (any)),
-	OnServerInvoke:    ((self: FunctionEndpointObject, Callback: ((Player, ... any) -> ( ... any))) -> ()),
-	OnClientInvoke:    ((self: FunctionEndpointObject, Callback: (( ... any) -> ( ... any))) -> ()),
-	Destroy:           ((self: FunctionEndpointObject) -> ()),
+	Name:                       string,
+	InvokeServer:               ((self: FunctionEndpointObject, ... any) -> ( ... any)),
+	InvokeServerAsynchronously: ((self: FunctionEndpointObject, ... any) -> (any)),
+	InvokeClient:               ((self: FunctionEndpointObject, TargetPlayer: Player, ... any) -> ( ... any)),
+	InvokeClientAsynchronously: ((self: FunctionEndpointObject, TargetPlayer: Player, ... any) -> (any)),
+	OnServerInvoke:             ((self: FunctionEndpointObject, Callback: ((Player, ... any) -> ( ... any))) -> ()),
+	OnClientInvoke:             ((self: FunctionEndpointObject, Callback: (( ... any) -> ( ... any))) -> ()),
+	Destroy:                    ((self: FunctionEndpointObject) -> ()),
 };
 
 
@@ -64,6 +64,7 @@ local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
 local Services = Library.Module.Services;
+local Enumerated = Library.Module.Enumerated;
 local Cacher = Library.Module.Cacher;
 local Debouncer = Library.Module.Debouncer;
 local Promiser = Library.Module.Promiser;
@@ -359,10 +360,10 @@ local function InvokeClientWithTimeout(
 
 	Promiser.Race({ InvokePromise, TimeoutPromise }):Await();
 
-	local Status: string = InvokePromise:GetStatus();
+	local Status: any = InvokePromise:GetStatus();
 
-	if (Status ~= 'Resolved') then
-		if (Status == 'Cancelled') or (Status == 'Started') then
+	if (Status ~= Enumerated.PromiseStatus.Resolved) then
+		if (Status == Enumerated.PromiseStatus.Cancelled) or (Status == Enumerated.PromiseStatus.Started) then
 			Logger.Warn(`InvokeClient on <{RemoteFunctionObject.Name}> timed out after {TimeoutSeconds}s for {TargetPlayer.Name}.`, 'Network');
 		else
 			local _, ErrorValue: any = InvokePromise:Await();
@@ -534,8 +535,8 @@ function FunctionEndpointClass:InvokeServer( ...: any): ( ... any)
 	return self._Remote:InvokeServer( ... );
 end
 
-function FunctionEndpointClass:InvokeServerAsync( ...: any): (any)
-	Ensurer.Assert(RunService:IsClient(), `FunctionEndpoint '{self.Name}':InvokeServerAsync() may only be called on the client.`);
+function FunctionEndpointClass:InvokeServerAsynchronously( ...: any): (any)
+	Ensurer.Assert(RunService:IsClient(), `FunctionEndpoint '{self.Name}':InvokeServerAsynchronously() may only be called on the client.`);
 
 	local Packed = table.pack( ... );
 
@@ -561,8 +562,8 @@ function FunctionEndpointClass:InvokeClient(TargetPlayer: Player, ...: any): ( .
 	);
 end
 
-function FunctionEndpointClass:InvokeClientAsync(TargetPlayer: Player, ...: any): (any)
-	Ensurer.Assert(RunService:IsServer(), `FunctionEndpoint '{self.Name}':InvokeClientAsync() may only be called on the server.`);
+function FunctionEndpointClass:InvokeClientAsynchronously(TargetPlayer: Player, ...: any): (any)
+	Ensurer.Assert(RunService:IsServer(), `FunctionEndpoint '{self.Name}':InvokeClientAsynchronously() may only be called on the server.`);
 	Ensurer.Rules({
 		{ TargetPlayer, 'Player', 'IsA' },
 	});

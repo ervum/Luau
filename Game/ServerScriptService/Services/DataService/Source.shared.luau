@@ -223,7 +223,7 @@ local function PublishCurrentIndexVersion(Scope: any): ()
 	end);
 end
 
-local function SyncGamepasses(TargetPlayer: Player, ProfileStore: any): ()
+local function SynchronizeGamepasses(TargetPlayer: Player, ProfileStore: any): ()
 	if (#Gamepasses == 0) then return end
 
 	local UserIdentifier: number = TargetPlayer.UserId;
@@ -367,7 +367,7 @@ DataService = Constructor.Service({
 				self._Scope:Spawn(ProfileManager.AwardBadge, JoinedPlayer, WelcomeBadgeIdentifier);
 			end
 
-			self._Scope:Spawn(SyncGamepasses, JoinedPlayer, LoadedProfile.Store);
+			self._Scope:Spawn(SynchronizeGamepasses, JoinedPlayer, LoadedProfile.Store);
 
 			DataService.ProfileLoaded:Fire(JoinedPlayer, LoadedProfile);
 

@@ -42,8 +42,8 @@ local Blunderer = Library.Module.Blunderer;
 local Ensurer = Library.Module.Ensurer;
 local TweenManager = Library.Module.TweenManager;
 
-local Players = Services.P;
-local RunService = Services.RS;
+local Players = Services.Players;
+local RunService = Services.RunService;
 local Statistics = Services.Stats;
 
 local Colors = {

@@ -16,21 +16,21 @@ export type Connection = {
 };
 
 export type SignalObject<T ... > = {
-	Connect:       ((self: SignalObject<T ... >, Callback: ((T ... ) -> ())) -> (Connection)),
-	Once:          ((self: SignalObject<T ... >, Callback: ((T ... ) -> ())) -> (Connection)),
-	Wait:          ((self: SignalObject<T ... >) -> (T ... )),
-	WaitAsync:     ((self: SignalObject<T ... >, TimeoutSeconds: number?) -> (any)),
-	Fire:          ((self: SignalObject<T ... >, T ... ) -> ()),
-	DisconnectAll: ((self: SignalObject<T ... >) -> ()),
-	Destroy:       ((self: SignalObject<T ... >) -> ()),
+	Connect:            ((self: SignalObject<T ... >, Callback: ((T ... ) -> ())) -> (Connection)),
+	Once:               ((self: SignalObject<T ... >, Callback: ((T ... ) -> ())) -> (Connection)),
+	Wait:               ((self: SignalObject<T ... >) -> (T ... )),
+	WaitAsynchronously: ((self: SignalObject<T ... >, TimeoutSeconds: number?) -> (any)),
+	Fire:               ((self: SignalObject<T ... >, T ... ) -> ()),
+	DisconnectAll:      ((self: SignalObject<T ... >) -> ()),
+	Destroy:            ((self: SignalObject<T ... >) -> ()),
 };
 
 type InternalConnection = {
-	Connected:  boolean,
-	SignalRef:  any,
-	Callback:   (( ... any) -> ( ... any)),
-	Next:       InternalConnection?,
-	Disconnect: ((self: InternalConnection) -> ()),
+	Connected:       boolean,
+	SignalReference: any,
+	Callback:        (( ... any) -> ( ... any)),
+	Next:            InternalConnection?,
+	Disconnect:      ((self: InternalConnection) -> ()),
 };
 
 
@@ -67,10 +67,10 @@ end
 
 function ConnectionClass.New(SignalReference: any, Callback: (( ... any) -> ())): (InternalConnection)
 	local InstanceObject = {
-		Connected = true,
-		SignalRef = SignalReference,
-		Callback  = Callback,
-		Next      = nil,
+		Connected       = true,
+		SignalReference = SignalReference,
+		Callback        = Callback,
+		Next            = nil,
 	};
 
 	setmetatable(InstanceObject, ConnectionClass);
@@ -83,7 +83,7 @@ function ConnectionClass:Disconnect(): ()
 
 	self.Connected = false;
 
-	local SignalReference = self.SignalRef;
+	local SignalReference = self.SignalReference;
 
 	if (SignalReference._HandlerListHead == self) then
 		SignalReference._HandlerListHead = self.Next;
@@ -164,7 +164,7 @@ function Signal:Wait(): ( ... any)
 	return coroutine.yield();
 end
 
-function Signal:WaitAsync(TimeoutSeconds: number?): (any)
+function Signal:WaitAsynchronously(TimeoutSeconds: number?): (any)
 	Ensurer.Assert(not self._Destroyed, 'Cannot wait on a destroyed Signal.');
 
 	return Promiser.FromEvent(self, nil, TimeoutSeconds);

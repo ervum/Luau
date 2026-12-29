@@ -30,6 +30,7 @@ export type DataConstructorObject = {
 local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
+local Enumerated = Library.Module.Enumerated;
 local Signal = Library.Module.Signal;
 local Janitor = Library.Module.Janitor;
 local Serializer = Library.Module.Serializer;
@@ -200,7 +201,7 @@ function DataConstructor:Reset(DotPath: string?): ()
 		local FreshDefaults = Table.Clone(self._Schema);
 		self._Data = FreshDefaults;
 
-		self.Changed:Fire('*', Table.Clone(FreshDefaults), PreviousSnapshot);
+		self.Changed:Fire(Enumerated.DataConstructor.AllPaths, Table.Clone(FreshDefaults), PreviousSnapshot);
 
 		for TrackedPath: string, PathSignal in self._PathSignals do
 			PathSignal:Fire(self:Get(TrackedPath), Table.Find(PreviousSnapshot, TrackedPath, true));
@@ -238,7 +239,7 @@ function DataConstructor:LoadSerialized(Payload: any): ()
 	Table.Merge(Decoded, Table.Clone(self._Schema), false, true);
 	self._Data = Decoded;
 
-	self.Changed:Fire('*', self:Snapshot(), PreviousSnapshot);
+	self.Changed:Fire(Enumerated.DataConstructor.AllPaths, self:Snapshot(), PreviousSnapshot);
 
 	for TrackedPath: string, PathSignal in self._PathSignals do
 		local NextValue: any = self:Get(TrackedPath);

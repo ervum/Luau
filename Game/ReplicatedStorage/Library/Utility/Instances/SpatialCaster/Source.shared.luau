@@ -421,53 +421,53 @@ function SpatialCaster.GetAssemblyWorldBounds(Parts: { BasePart }): (Vector3, Ve
 		return Vector3.zero, Vector3.zero;
 	end
 
-	local MinX, MinY, MinZ = math.huge, math.huge, math.huge;
-	local MaxX, MaxY, MaxZ = -math.huge, -math.huge, -math.huge;
+	local MinimumX, MinimumY, MinimumZ = math.huge, math.huge, math.huge;
+	local MaximumX, MaximumY, MaximumZ = -math.huge, -math.huge, -math.huge;
 
 	for _: number, Part in Parts do
-		local ExtX, ExtY, ExtZ = SpatialCaster.GetPartWorldHalfExtents(Part.CFrame, Part.Size);
-		local Pos: Vector3 = Part.Position;
+		local HalfExtentX, HalfExtentY, HalfExtentZ = SpatialCaster.GetPartWorldHalfExtents(Part.CFrame, Part.Size);
+		local Position: Vector3 = Part.Position;
 
-		MinX = math.min(MinX, (Pos.X - ExtX));
-		MinY = math.min(MinY, (Pos.Y - ExtY));
-		MinZ = math.min(MinZ, (Pos.Z - ExtZ));
-		MaxX = math.max(MaxX, (Pos.X + ExtX));
-		MaxY = math.max(MaxY, (Pos.Y + ExtY));
-		MaxZ = math.max(MaxZ, (Pos.Z + ExtZ));
+		MinimumX = math.min(MinimumX, (Position.X - HalfExtentX));
+		MinimumY = math.min(MinimumY, (Position.Y - HalfExtentY));
+		MinimumZ = math.min(MinimumZ, (Position.Z - HalfExtentZ));
+		MaximumX = math.max(MaximumX, (Position.X + HalfExtentX));
+		MaximumY = math.max(MaximumY, (Position.Y + HalfExtentY));
+		MaximumZ = math.max(MaximumZ, (Position.Z + HalfExtentZ));
 	end
 
-	return Vector3.new(MinX, MinY, MinZ), Vector3.new(MaxX, MaxY, MaxZ);
+	return Vector3.new(MinimumX, MinimumY, MinimumZ), Vector3.new(MaximumX, MaximumY, MaximumZ);
 end
 
 function SpatialCaster.IsHorizontalPointInsidePart(RegionPart: BasePart, WorldX: number, WorldZ: number): (boolean)
 	---> Project onto the horizontal cross-section passing through RegionPart's vertical center.
 	local ProbeWorld: Vector3 = Vector3.new(WorldX, RegionPart.Position.Y, WorldZ);
-	local LocalPos: Vector3 = RegionPart.CFrame:PointToObjectSpace(ProbeWorld);
+	local LocalPosition: Vector3 = RegionPart.CFrame:PointToObjectSpace(ProbeWorld);
 	local Half: Vector3 = (RegionPart.Size * 0.5);
 
 	if RegionPart:IsA('Part') then
 		if (RegionPart.Shape == Enum.PartType.Cylinder) then
 			---> Cylinder height is along local X; circular base lies in local Y-Z.
-			if (math.abs(LocalPos.X) > (Half.X + 0.001)) then
+			if (math.abs(LocalPosition.X) > (Half.X + 0.001)) then
 				return false;
 			end
 
 			local RadiusY: number = math.max(Half.Y, 0.001);
 			local RadiusZ: number = math.max(Half.Z, 0.001);
 
-			return ((((LocalPos.Y / RadiusY) ^ 2) + ((LocalPos.Z / RadiusZ) ^ 2)) <= 1.0);
+			return ((((LocalPosition.Y / RadiusY) ^ 2) + ((LocalPosition.Z / RadiusZ) ^ 2)) <= 1.0);
 		elseif (RegionPart.Shape == Enum.PartType.Ball) then
 			local RadiusX: number = math.max(Half.X, 0.001);
 			local RadiusY: number = math.max(Half.Y, 0.001);
 			local RadiusZ: number = math.max(Half.Z, 0.001);
 
-			return ((((LocalPos.X / RadiusX) ^ 2) + ((LocalPos.Y / RadiusY) ^ 2) + ((LocalPos.Z / RadiusZ) ^ 2)) <= 1.0);
+			return ((((LocalPosition.X / RadiusX) ^ 2) + ((LocalPosition.Y / RadiusY) ^ 2) + ((LocalPosition.Z / RadiusZ) ^ 2)) <= 1.0);
 		end
 	end
 
-	return (math.abs(LocalPos.X) <= Half.X)
-		and (math.abs(LocalPos.Y) <= (Half.Y + 0.001))
-		and (math.abs(LocalPos.Z) <= Half.Z);
+	return (math.abs(LocalPosition.X) <= Half.X)
+		and (math.abs(LocalPosition.Y) <= (Half.Y + 0.001))
+		and (math.abs(LocalPosition.Z) <= Half.Z);
 end
 
 function SpatialCaster.IsFootprintInsidePart(
@@ -488,25 +488,25 @@ function SpatialCaster.IsFootprintInsidePart(
 end
 
 function SpatialCaster.SampleGroundedFloor(
-	WorldX:         number,
-	WorldZ:         number,
-	FootprintHalfX: number,
-	FootprintHalfZ: number,
-	ObjectHeight:   number,
-	RayStartY:      number,
-	RayLength:      number,
-	RayParams:      RaycastParams,
-	Options:        GroundedFloorOptions?
+	WorldX:            number,
+	WorldZ:            number,
+	FootprintHalfX:    number,
+	FootprintHalfZ:    number,
+	ObjectHeight:      number,
+	RayStartY:         number,
+	RayLength:         number,
+	RaycastParameters: RaycastParams,
+	Options:           GroundedFloorOptions?
 ): (Vector3?)
 	local ResolvedOptions: GroundedFloorOptions = Options or { };
 	local MinimumNormalY: number = ResolvedOptions.MinimumWalkableNormalY or 0.75;
-	local MaxSlopeDelta: number = ResolvedOptions.MaximumFootprintSlopeDelta or 1.25;
+	local MaximumSlopeDelta: number = ResolvedOptions.MaximumFootprintSlopeDelta or 1.25;
 	local CornerInsetRatio: number = ResolvedOptions.CornerInsetRatio or 0.8;
 
 	local CenterHit = Workspace:Raycast(
 		Vector3.new(WorldX, RayStartY, WorldZ),
 		Vector3.new(0.0, -RayLength, 0.0),
-		RayParams
+		RaycastParameters
 	);
 
 	if not CenterHit or (CenterHit.Normal.Y < MinimumNormalY) then
@@ -530,14 +530,14 @@ function SpatialCaster.SampleGroundedFloor(
 		local CornerHit = Workspace:Raycast(
 			Vector3.new((WorldX + Offset[1]), RayStartY, (WorldZ + Offset[2])),
 			Vector3.new(0.0, -RayLength, 0.0),
-			RayParams
+			RaycastParameters
 		);
 
 		if not CornerHit or (CornerHit.Normal.Y < (MinimumNormalY - 0.05)) then
 			return nil;
 		end
 
-		if (math.abs(CornerHit.Position.Y - CenterY) > MaxSlopeDelta) then
+		if (math.abs(CornerHit.Position.Y - CenterY) > MaximumSlopeDelta) then
 			return nil;
 		end
 

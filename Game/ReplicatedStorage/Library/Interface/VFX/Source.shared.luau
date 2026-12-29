@@ -40,17 +40,17 @@ type PromiserObject = {
 	Then:        ((self: PromiserObject, OnResolve: (( ... any) -> ( ... any))?, OnReject: (( ... any) -> ( ... any))?) -> (PromiserObject)),
 	Tap:         ((self: PromiserObject, OnResolve: (( ... any) -> ())) -> (PromiserObject)),
 	Catch:       ((self: PromiserObject, OnReject: (( ... any) -> ( ... any))) -> (PromiserObject)),
-	Finally:     ((self: PromiserObject, OnFinally: ((string) -> ( ... any))) -> (PromiserObject)),
+	Finally:     ((self: PromiserObject, OnFinally: ((any) -> ( ... any))) -> (PromiserObject)),
 	Timeout:     ((self: PromiserObject, Seconds: number, RejectionValue: any?) -> (PromiserObject)),
 	Await:       ((self: PromiserObject) -> (boolean, ... any)),
-	AwaitStatus: ((self: PromiserObject) -> (string, ... any)),
+	AwaitStatus: ((self: PromiserObject) -> (any, ... any)),
 	Expect:      ((self: PromiserObject) -> ( ... any)),
 	Cancel:      ((self: PromiserObject) -> ()),
-	GetStatus:   ((self: PromiserObject) -> (string)),
+	GetStatus:   ((self: PromiserObject) -> (any)),
 };
 
-local TweenService = Services.TS;
-local Workspace = Services.WS;
+local TweenService = Services.TweenService;
+local Workspace = Services.Workspace;
 
 local NextShakeIdentifier: number = 0;
 

@@ -23,7 +23,7 @@ local Services = Library.Module.Services;
 local Promiser = Library.Module.Promiser;
 local Ensurer = Library.Module.Ensurer;
 
-local TweenService = Services.TS;
+local TweenService = Services.TweenService;
 
 local OriginalSizeMap: { [GuiObject]: UDim2 } = setmetatable({ }, { __mode = 'k' }) :: any;
 local OriginalRotationMap: { [GuiObject]: number } = setmetatable({ }, { __mode = 'k' }) :: any;
@@ -101,7 +101,7 @@ function TweenManager.Play(
 	return CreatedTween;
 end
 
-function TweenManager.PlayAsync(
+function TweenManager.PlayAsynchronously(
 	TargetInstance:  Instance,
 	GoalProperties:  { [string]: any },
 	Duration:        number?,
@@ -214,7 +214,7 @@ function TweenManager.Resize(TargetObject: GuiObject, Amplification: number?, Du
 	return ResizeTween;
 end
 
-function TweenManager.ResizeAsync(TargetObject: GuiObject, Amplification: number?, Duration: number?): (any)
+function TweenManager.ResizeAsynchronously(TargetObject: GuiObject, Amplification: number?, Duration: number?): (any)
 	local ActiveTween = TweenManager.Resize(TargetObject, Amplification, Duration);
 
 	return Promiser.New(function(Resolve: ((Enum.PlaybackState) -> ()), _Reject: any, OnCancel: ((() -> ()) -> (boolean))): ()
@@ -259,7 +259,7 @@ function TweenManager.Rotate(TargetObject: GuiObject, Addition: number, Duration
 	end);
 end
 
-function TweenManager.RotateAsync(TargetObject: GuiObject, Addition: number, Duration: number?): (any)
+function TweenManager.RotateAsynchronously(TargetObject: GuiObject, Addition: number, Duration: number?): (any)
 	Ensurer.Rules({
 		{ TargetObject, 'GuiObject', 'IsA' },
 		{ Addition, 'number' },

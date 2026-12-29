@@ -191,21 +191,21 @@ ZoneUnlockService = Constructor.Service({
 
 		local Price: number = math.max(0, tonumber(TargetZone.Price) or 0);
 		local CurrencyKey: string = tostring(TargetZone.Currency or 'Coins');
-		local CurrencyInfo = CurrencyStorePaths[CurrencyKey] or CurrencyStorePaths.Coins;
-		local CurrentBalance: number = tonumber(Store:Get(CurrencyInfo.Path)) or 0;
+		local CurrencyInformation = CurrencyStorePaths[CurrencyKey] or CurrencyStorePaths.Coins;
+		local CurrentBalance: number = tonumber(Store:Get(CurrencyInformation.Path)) or 0;
 
 		if (CurrentBalance < Price) then
 			local MissingAmount: number = (Price - CurrentBalance);
 			NotifyPlayer(
 				RequestingPlayer,
 				'Insufficient Funds',
-				`You need {Mathematics.Abbreviate(MissingAmount, 1)} more {CurrencyInfo.DisplayName} to unlock {TargetZone.Name}.`
+				`You need {Mathematics.Abbreviate(MissingAmount, 1)} more {CurrencyInformation.DisplayName} to unlock {TargetZone.Name}.`
 			);
 
 			return false, 'InsufficientFunds';
 		end
 
-		Store:Set(CurrencyInfo.Path, (CurrentBalance - Price));
+		Store:Set(CurrencyInformation.Path, (CurrentBalance - Price));
 		Store:Set('Statistics.Zone', TargetZoneIndex);
 
 		if UnlockZoneEndpoint then
@@ -214,7 +214,7 @@ ZoneUnlockService = Constructor.Service({
 
 		NotifyPlayer(RequestingPlayer, 'Zone Unlocked!', `Welcome to {TargetZone.Name}!`);
 		ZoneUnlockService.ZoneUnlocked:Fire(RequestingPlayer, TargetZoneIndex, TargetZone.Name);
-		Logger.Print(`{RequestingPlayer.Name} unlocked zone {TargetZoneIndex} ({TargetZone.Name}) for {Price} {CurrencyInfo.DisplayName}.`, 'ZoneUnlockService');
+		Logger.Print(`{RequestingPlayer.Name} unlocked zone {TargetZoneIndex} ({TargetZone.Name}) for {Price} {CurrencyInformation.DisplayName}.`, 'ZoneUnlockService');
 
 		return true, 'Unlocked';
 	end,

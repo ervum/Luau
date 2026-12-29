@@ -107,10 +107,10 @@ local function LookupZoneEntry(RealmIndex: number?, WorldIndex: number?, ZoneInd
 end
 
 local function ResolveZoneSong(RegionPart: Instance, SongsMap: { [string]: (string | Sound) }): ((string | Sound)?)
-	local SongAttr = RegionPart:GetAttribute('Song');
+	local SongAttribute = RegionPart:GetAttribute('Song');
 
-	if (SongAttr ~= nil) then
-		local FromAttribute = SongsMap[tostring(SongAttr)];
+	if (SongAttribute ~= nil) then
+		local FromAttribute = SongsMap[tostring(SongAttribute)];
 
 		if FromAttribute then
 			return FromAttribute;

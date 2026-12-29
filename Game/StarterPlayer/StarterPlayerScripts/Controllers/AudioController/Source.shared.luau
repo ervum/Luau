@@ -105,7 +105,7 @@ local AudioController = Constructor.Controller({
 	end,
 
 	Start = function(self: any): ()
-		local JanitorRef = self._Janitor;
+		local JanitorReference = self._Janitor;
 
 		local function ConnectPlaySoundRemote(RemoteObject: Instance): ()
 			if not RemoteObject:IsA('RemoteEvent') then return end
@@ -120,7 +120,7 @@ local AudioController = Constructor.Controller({
 				end
 			end);
 
-			JanitorRef:Add(Connection, 'Disconnect', 'PlaySoundRemote');
+			JanitorReference:Add(Connection, 'Disconnect', 'PlaySoundRemote');
 		end
 
 		local function WatchBlinkFolderForPlaySound(BlinkFolder: Instance): ()
@@ -132,15 +132,15 @@ local AudioController = Constructor.Controller({
 				return;
 			end
 
-			JanitorRef:Add(BlinkFolder.ChildAdded:Connect(function(AddedChild: Instance): ()
+			JanitorReference:Add(BlinkFolder.ChildAdded:Connect(function(AddedChild: Instance): ()
 				if (AddedChild.Name == 'PlaySound') then
 					ConnectPlaySoundRemote(AddedChild);
-					JanitorRef:Remove('PlaySoundChildWatch');
+					JanitorReference:Remove('PlaySoundChildWatch');
 				end
 			end), 'Disconnect', 'PlaySoundChildWatch');
 		end
 
-		JanitorRef:Add(ClientDataController.OnChanged('Settings.Audiovisual.SFX', function(NewValue: any): ()
+		JanitorReference:Add(ClientDataController.OnChanged('Settings.Audiovisual.SFX', function(NewValue: any): ()
 			if (NewValue == nil) then return end
 
 			EffectsEnabled = (NewValue == true);
@@ -151,13 +151,13 @@ local AudioController = Constructor.Controller({
 			end
 		end), true);
 
-		JanitorRef:Add(ClientDataController.OnChanged('Settings.Audiovisual.Music', function(NewValue: any): ()
+		JanitorReference:Add(ClientDataController.OnChanged('Settings.Audiovisual.Music', function(NewValue: any): ()
 			if (NewValue == nil) then return end
 
 			SoundManager.SetBusMuted('Music', NewValue ~= true);
 		end), true);
 
-		JanitorRef:Add(Observer.ObserveTag('SoundEmitting', function(TaggedInstance: Instance): ((() -> ())?)
+		JanitorReference:Add(Observer.ObserveTag('SoundEmitting', function(TaggedInstance: Instance): ((() -> ())?)
 			if not TaggedInstance:IsA('BasePart') then
 				return nil;
 			end
@@ -169,7 +169,7 @@ local AudioController = Constructor.Controller({
 			end;
 		end), true);
 
-		JanitorRef:Add(Pulse.Start({
+		JanitorReference:Add(Pulse.Start({
 			Method     = UpdateAmbientEmitters,
 			Await      = UpdateIntervalSeconds,
 			SignalType = 'Heartbeat',
@@ -188,10 +188,10 @@ local AudioController = Constructor.Controller({
 		if BlinkFolder then
 			WatchBlinkFolderForPlaySound(BlinkFolder);
 		else
-			JanitorRef:Add(ReplicatedStorage.ChildAdded:Connect(function(AddedChild: Instance): ()
+			JanitorReference:Add(ReplicatedStorage.ChildAdded:Connect(function(AddedChild: Instance): ()
 				if (AddedChild.Name == 'Blink') then
 					WatchBlinkFolderForPlaySound(AddedChild);
-					JanitorRef:Remove('BlinkFolderWatch');
+					JanitorReference:Remove('BlinkFolderWatch');
 				end
 			end), 'Disconnect', 'BlinkFolderWatch');
 		end

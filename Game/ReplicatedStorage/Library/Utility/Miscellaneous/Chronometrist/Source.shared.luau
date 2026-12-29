@@ -85,19 +85,19 @@ function Chronometrist.ParseHTTPDate(DateHeader: string): (number?)
 	});
 
 	---> Parses RFC 1123 headers such as "Mon, 28 Dec 2026 23:45:12 GMT".
-	local DayStr, MonthStr, YearStr, HourStr, MinuteStr, SecondStr =
+	local DayText, MonthText, YearText, HourText, MinuteText, SecondText =
 		string.match(DateHeader, '^%a+,%s+(%d+)%s+(%a+)%s+(%d+)%s+(%d+):(%d+):(%d+)%s+GMT');
 
-	if not DayStr or not MonthStr or not YearStr or not HourStr or not MinuteStr or not SecondStr then
+	if not DayText or not MonthText or not YearText or not HourText or not MinuteText or not SecondText then
 		return nil;
 	end
 
-	local MonthNumber: number? = MonthStringMap[MonthStr];
-	local DayNumber: number? = tonumber(DayStr);
-	local YearNumber: number? = tonumber(YearStr);
-	local HourNumber: number? = tonumber(HourStr);
-	local MinuteNumber: number? = tonumber(MinuteStr);
-	local SecondNumber: number? = tonumber(SecondStr);
+	local MonthNumber: number? = MonthStringMap[MonthText];
+	local DayNumber: number? = tonumber(DayText);
+	local YearNumber: number? = tonumber(YearText);
+	local HourNumber: number? = tonumber(HourText);
+	local MinuteNumber: number? = tonumber(MinuteText);
+	local SecondNumber: number? = tonumber(SecondText);
 
 	if not MonthNumber or not DayNumber or not YearNumber or not HourNumber or not MinuteNumber or not SecondNumber then
 		return nil;
@@ -164,15 +164,15 @@ function Chronometrist.SynchronizeWithHTTP(TargetUrl: string?): (boolean, number
 	return true, CalibrationOffsetSeconds;
 end
 
-function Chronometrist.SynchronizeAsync(TargetUrl: string?): (any)
+function Chronometrist.SynchronizeAsynchronously(TargetUrl: string?): (any)
 	Ensurer.Rules({
 		{ TargetUrl, 'string?' },
 	});
 
 	return Spawner.Run(function(): (number)
-		local Synced: boolean, OffsetSeconds: number = Chronometrist.SynchronizeWithHTTP(TargetUrl);
+		local Synchronized: boolean, OffsetSeconds: number = Chronometrist.SynchronizeWithHTTP(TargetUrl);
 
-		if not Synced then
+		if not Synchronized then
 			error('[Chronometrist] HTTP UTC calibration failed; falling back to Workspace:GetServerTimeNow().');
 		end
 

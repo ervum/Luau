@@ -21,7 +21,7 @@ export type SpawnerConfiguration = {
 };
 
 export type GroundedPlacementOptions = {
-	RayParams:                  RaycastParams?,
+	RaycastParameters:          RaycastParams?,
 	ExcludeInstances:           { Instance }?,
 	ObstacleContainers:         { Instance }?,
 	OccupiedPositions:          { [any]: Vector3 }?,
@@ -33,12 +33,12 @@ export type GroundedPlacementOptions = {
 };
 
 export type ManagedPoolConfiguration = {
-	MinimumCount:       number,
-	MaximumCount:       number,
-	ReplenishDelayMin:  number?,
-	ReplenishDelayMax:  number?,
-	ShouldContinue:     (() -> (boolean))?,
-	SpawnCallback:      (() -> (Instance?)),
+	MinimumCount:          number,
+	MaximumCount:          number,
+	ReplenishDelayMinimum: number?,
+	ReplenishDelayMaximum: number?,
+	ShouldContinue:        (() -> (boolean))?,
+	SpawnCallback:         (() -> (Instance?)),
 };
 
 export type ManagedPoolObject = {
@@ -48,7 +48,7 @@ export type ManagedPoolObject = {
 	TargetCount:       number,
 	RegisterEntry:     ((self: ManagedPoolObject, EntryInstance: Instance, Position: Vector3) -> ()),
 	UnregisterEntry:   ((self: ManagedPoolObject, EntryInstance: Instance) -> (boolean)),
-	ScheduleReplenish: ((self: ManagedPoolObject, MinOverride: number?, MaxOverride: number?) -> ()),
+	ScheduleReplenish: ((self: ManagedPoolObject, MinimumOverride: number?, MaximumOverride: number?) -> ()),
 	Destroy:           ((self: ManagedPoolObject) -> ()),
 };
 
@@ -109,7 +109,7 @@ local function SampleRandomSize(MinimumSize: Vector3, MaximumSize: Vector3): (Ve
 	);
 end
 
-local function BuildDefaultGroundRayParams(RegionPart: BasePart, ExcludeInstances: { Instance }?): (RaycastParams)
+local function BuildDefaultGroundRaycastParameters(RegionPart: BasePart, ExcludeInstances: { Instance }?): (RaycastParams)
 	local FilterList: { Instance } = { RegionPart };
 
 	if ExcludeInstances then
@@ -118,13 +118,13 @@ local function BuildDefaultGroundRayParams(RegionPart: BasePart, ExcludeInstance
 		end
 	end
 
-	local RayParams = RaycastParams.new();
-	RayParams.FilterType = Enum.RaycastFilterType.Exclude;
-	RayParams.FilterDescendantsInstances = FilterList;
-	RayParams.RespectCanCollide = true;
-	RayParams.IgnoreWater = true;
+	local RaycastParameters = RaycastParams.new();
+	RaycastParameters.FilterType = Enum.RaycastFilterType.Exclude;
+	RaycastParameters.FilterDescendantsInstances = FilterList;
+	RaycastParameters.RespectCanCollide = true;
+	RaycastParameters.IgnoreWater = true;
 
-	return RayParams;
+	return RaycastParameters;
 end
 
 
@@ -150,23 +150,23 @@ function ManagedPoolClass:UnregisterEntry(EntryInstance: Instance): (boolean)
 	return true;
 end
 
-function ManagedPoolClass:ScheduleReplenish(MinOverride: number?, MaxOverride: number?): ()
+function ManagedPoolClass:ScheduleReplenish(MinimumOverride: number?, MaximumOverride: number?): ()
 	if self._Destroyed then return end
 
-	local Config: ManagedPoolConfiguration = self._Configuration;
+	local Configuration: ManagedPoolConfiguration = self._Configuration;
 
-	if Config.ShouldContinue and not Config.ShouldContinue() then
+	if Configuration.ShouldContinue and not Configuration.ShouldContinue() then
 		return;
 	end
 
-	local MinCount: number = math.max(1, MinOverride or Config.MinimumCount);
-	local MaxCount: number = math.max(MinCount, MaxOverride or Config.MaximumCount);
+	local MinimumCount: number = math.max(1, MinimumOverride or Configuration.MinimumCount);
+	local MaximumCount: number = math.max(MinimumCount, MaximumOverride or Configuration.MaximumCount);
 
-	if (self.ActiveCount <= MinCount) then
-		self.TargetCount = Mathematics.RandomInteger(MinCount, MaxCount);
+	if (self.ActiveCount <= MinimumCount) then
+		self.TargetCount = Mathematics.RandomInteger(MinimumCount, MaximumCount);
 	end
 
-	local DesiredTotal: number = math.clamp(self.TargetCount, MinCount, MaxCount);
+	local DesiredTotal: number = math.clamp(self.TargetCount, MinimumCount, MaximumCount);
 
 	if ((self.ActiveCount + self.PendingSpawns) >= DesiredTotal) then
 		return;
@@ -177,8 +177,8 @@ function ManagedPoolClass:ScheduleReplenish(MinOverride: number?, MaxOverride: n
 
 	local TimerKey: string = `Replenish_{self._TimerSequence}`;
 	local DelaySeconds: number = Mathematics.RandomFloat(
-		Config.ReplenishDelayMin or 1.25,
-		Config.ReplenishDelayMax or 2.75
+		Configuration.ReplenishDelayMinimum or 1.25,
+		Configuration.ReplenishDelayMaximum or 2.75
 	);
 
 	local DelayThread: thread = task.delay(DelaySeconds, function(): ()
@@ -187,10 +187,10 @@ function ManagedPoolClass:ScheduleReplenish(MinOverride: number?, MaxOverride: n
 		self.PendingSpawns = math.max(0, (self.PendingSpawns - 1));
 
 		if self._Destroyed then return end
-		if Config.ShouldContinue and not Config.ShouldContinue() then return end
+		if Configuration.ShouldContinue and not Configuration.ShouldContinue() then return end
 
 		if (self.ActiveCount < self.TargetCount) then
-			Config.SpawnCallback();
+			Configuration.SpawnCallback();
 		end
 	end);
 
@@ -253,22 +253,22 @@ function RegionSpawnerService:PickGroundedPosition(
 	});
 
 	local ResolvedOptions: GroundedPlacementOptions = Options or { };
-	local RegionMin, RegionMax = SpatialCaster.GetAssemblyWorldBounds({ RegionPart });
+	local RegionMinimum, RegionMaximum = SpatialCaster.GetAssemblyWorldBounds({ RegionPart });
 
-	local MinSampleX: number = (RegionMin.X + FootprintHalfX);
-	local MaxSampleX: number = (RegionMax.X - FootprintHalfX);
-	local MinSampleZ: number = (RegionMin.Z + FootprintHalfZ);
-	local MaxSampleZ: number = (RegionMax.Z - FootprintHalfZ);
+	local MinimumSampleX: number = (RegionMinimum.X + FootprintHalfX);
+	local MaximumSampleX: number = (RegionMaximum.X - FootprintHalfX);
+	local MinimumSampleZ: number = (RegionMinimum.Z + FootprintHalfZ);
+	local MaximumSampleZ: number = (RegionMaximum.Z - FootprintHalfZ);
 
-	if (MinSampleX > MaxSampleX) or (MinSampleZ > MaxSampleZ) then
+	if (MinimumSampleX > MaximumSampleX) or (MinimumSampleZ > MaximumSampleZ) then
 		return nil;
 	end
 
 	local ExtraDepth: number = ResolvedOptions.GroundSearchExtraDepth or DefaultGroundSearchExtraDepth;
-	local RayStartY: number = RegionMax.Y;
-	local RayLength: number = ((RegionMax.Y - RegionMin.Y) + ExtraDepth);
-	local RayParams: RaycastParams = ResolvedOptions.RayParams
-		or BuildDefaultGroundRayParams(RegionPart, ResolvedOptions.ExcludeInstances);
+	local RayStartY: number = RegionMaximum.Y;
+	local RayLength: number = ((RegionMaximum.Y - RegionMinimum.Y) + ExtraDepth);
+	local RaycastParameters: RaycastParams = ResolvedOptions.RaycastParameters
+		or BuildDefaultGroundRaycastParameters(RegionPart, ResolvedOptions.ExcludeInstances);
 
 	local MinimumSpacing: number = ResolvedOptions.MinimumSpacing or DefaultMinimumSpacing;
 	local MinimumSpacingSquared: number = (MinimumSpacing * MinimumSpacing);
@@ -284,8 +284,8 @@ function RegionSpawnerService:PickGroundedPosition(
 	local GroundedUnspacedFallback: Vector3? = nil;
 
 	for _: number = 1, TotalAttempts do
-		local SampleX: number = Mathematics.RandomFloat(MinSampleX, MaxSampleX);
-		local SampleZ: number = Mathematics.RandomFloat(MinSampleZ, MaxSampleZ);
+		local SampleX: number = Mathematics.RandomFloat(MinimumSampleX, MaximumSampleX);
+		local SampleZ: number = Mathematics.RandomFloat(MinimumSampleZ, MaximumSampleZ);
 
 		if not SpatialCaster.IsFootprintInsidePart(RegionPart, SampleX, SampleZ, FootprintHalfX, FootprintHalfZ) then
 			continue;
@@ -299,7 +299,7 @@ function RegionSpawnerService:PickGroundedPosition(
 			ObjectHeight,
 			RayStartY,
 			RayLength,
-			RayParams,
+			RaycastParameters,
 			FloorOptions
 		);
 
@@ -341,15 +341,15 @@ function RegionSpawnerService:CreateManagedPool(Configuration: ManagedPoolConfig
 		{ Configuration.SpawnCallback, 'function' },
 	});
 
-	local MinCount: number = math.max(1, Configuration.MinimumCount);
-	local MaxCount: number = math.max(MinCount, Configuration.MaximumCount);
+	local MinimumCount: number = math.max(1, Configuration.MinimumCount);
+	local MaximumCount: number = math.max(MinimumCount, Configuration.MaximumCount);
 	local PoolJanitor = Janitor.New();
 
 	local PoolObject = {
 		ActiveEntries  = { } :: { [Instance]: Vector3 },
 		ActiveCount    = 0,
 		PendingSpawns  = 0,
-		TargetCount    = Mathematics.RandomInteger(MinCount, MaxCount),
+		TargetCount    = Mathematics.RandomInteger(MinimumCount, MaximumCount),
 		_Configuration = Configuration,
 		_Janitor       = PoolJanitor,
 		_TimerSequence = 0,

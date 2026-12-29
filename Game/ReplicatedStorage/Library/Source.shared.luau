@@ -70,13 +70,6 @@ local function RecordCachedModule(TargetTable: { [string]: any }, Key: string, V
 	});
 end
 
-local function ParseModuleKey(Key: string): (string, boolean)
-	local ManuallyRequire: boolean = (string.sub(Key, 1, 2) == '__') and (string.sub(Key, -2) == '__');
-	local ModuleName: string = ManuallyRequire and string.sub(Key, 3, (#Key - 2)) or Key;
-
-	return ModuleName, ManuallyRequire;
-end
-
 local function IsCommunicationInstance(Candidate: Instance): (boolean)
 	return (CommunicationClasses[Candidate.ClassName] == true);
 end
@@ -168,21 +161,20 @@ local function GetOrCreateModuleFolderNode(FolderInstance: Instance): ({ [string
 
 	setmetatable(FolderNode, {
 		__index = function(TargetTable: { [string]: any }, Key: string): (any)
-			local TargetName, ManuallyRequire = ParseModuleKey(Key);
-			local DirectChild = FolderInstance:FindFirstChild(TargetName);
+			local DirectChild = FolderInstance:FindFirstChild(Key);
 
 			if DirectChild then
 				if DirectChild:IsA('ModuleScript') then
-					local Requested: any = ManuallyRequire and DirectChild or DynamicRequire(DirectChild);
+					local Requested: any = DynamicRequire(DirectChild);
 					RecordCachedModule(TargetTable, Key, Requested);
 
 					return Requested;
-				elseif DirectChild:IsA('Folder') and not ManuallyRequire then
+				elseif DirectChild:IsA('Folder') then
 					return GetOrCreateModuleFolderNode(DirectChild);
 				end
 			end
 
-			error(`[Library] '{TargetName}' was not found inside '{FolderInstance:GetFullName()}'.`, 2);
+			error(`[Library] '{Key}' was not found inside '{FolderInstance:GetFullName()}'.`, 2);
 		end,
 	});
 
@@ -338,28 +330,26 @@ local function RegisterRootInternal(Container: Instance): ()
 end
 
 local function ResolveModuleByIndex(TargetTable: { [string]: any }, Key: string): (boolean, any)
-	local TargetName, ManuallyRequire = ParseModuleKey(Key);
-
 	if EnableSubcategoryDirectAccess then
-		local FlatModule = ResolveFlatModuleInstance(TargetName);
+		local FlatModule = ResolveFlatModuleInstance(Key);
 
 		if FlatModule then
-			local Requested: any = ManuallyRequire and FlatModule or DynamicRequire(FlatModule);
+			local Requested: any = DynamicRequire(FlatModule);
 			RecordCachedModule(TargetTable, Key, Requested);
 
 			return true, Requested;
 		end
 	end
 
-	local DirectChild = script:FindFirstChild(TargetName);
+	local DirectChild = script:FindFirstChild(Key);
 
 	if DirectChild then
 		if DirectChild:IsA('ModuleScript') then
-			local Requested: any = ManuallyRequire and DirectChild or DynamicRequire(DirectChild);
+			local Requested: any = DynamicRequire(DirectChild);
 			RecordCachedModule(TargetTable, Key, Requested);
 
 			return true, Requested;
-		elseif DirectChild:IsA('Folder') and not ManuallyRequire then
+		elseif DirectChild:IsA('Folder') then
 			return true, GetOrCreateModuleFolderNode(DirectChild);
 		end
 	end

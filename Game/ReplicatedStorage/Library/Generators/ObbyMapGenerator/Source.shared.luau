@@ -32,13 +32,13 @@ export type ObbyConfiguration = {
 };
 
 export type ObbyGeneratorObject = {
-	Seed:           number,
-	Generate:       ((self: ObbyGeneratorObject, SeedOverride: number?) -> (Folder)),
-	GenerateAsync:  ((self: ObbyGeneratorObject, SeedOverride: number?) -> (any)),
-	Reset:          ((self: ObbyGeneratorObject, RequestingPlayer: Player?, SeedOverride: number?) -> (boolean, Folder?)),
-	ResetAsync:     ((self: ObbyGeneratorObject, RequestingPlayer: Player?, SeedOverride: number?) -> (any)),
-	GetCheckpoints: ((self: ObbyGeneratorObject) -> ({ BasePart })),
-	Destroy:        ((self: ObbyGeneratorObject) -> ()),
+	Seed:                   number,
+	Generate:               ((self: ObbyGeneratorObject, SeedOverride: number?) -> (Folder)),
+	GenerateAsynchronously: ((self: ObbyGeneratorObject, SeedOverride: number?) -> (any)),
+	Reset:                  ((self: ObbyGeneratorObject, RequestingPlayer: Player?, SeedOverride: number?) -> (boolean, Folder?)),
+	ResetAsynchronously:    ((self: ObbyGeneratorObject, RequestingPlayer: Player?, SeedOverride: number?) -> (any)),
+	GetCheckpoints:         ((self: ObbyGeneratorObject) -> ({ BasePart })),
+	Destroy:                ((self: ObbyGeneratorObject) -> ()),
 };
 
 type PlatformPlacement = {
@@ -512,7 +512,7 @@ function ObbyMapGenerator:Generate(SeedOverride: number?): (Folder)
 	return MapFolder;
 end
 
-function ObbyMapGenerator:GenerateAsync(SeedOverride: number?): (any)
+function ObbyMapGenerator:GenerateAsynchronously(SeedOverride: number?): (any)
 	return Spawner.Run(function(): (Folder)
 		return self:Generate(SeedOverride);
 	end);
@@ -536,7 +536,7 @@ function ObbyMapGenerator:Reset(RequestingPlayer: Player?, SeedOverride: number?
 	return true, GeneratedFolder;
 end
 
-function ObbyMapGenerator:ResetAsync(RequestingPlayer: Player?, SeedOverride: number?): (any)
+function ObbyMapGenerator:ResetAsynchronously(RequestingPlayer: Player?, SeedOverride: number?): (any)
 	return Spawner.Run(function(): (Folder)
 		local DidReset: boolean, FolderInstance: Folder? = self:Reset(RequestingPlayer, SeedOverride);
 

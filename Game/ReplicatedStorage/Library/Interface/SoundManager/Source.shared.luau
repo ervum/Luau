@@ -15,8 +15,8 @@ export type OneShotOptions = {
 	PitchJitter:      number?,
 	Position:         Vector3?,
 	ParentInstance:   Instance?,
-	RollOffMin:       number?,
-	RollOffMax:       number?,
+	RollOffMinimum:   number?,
+	RollOffMaximum:   number?,
 };
 
 
@@ -86,9 +86,9 @@ function SoundManager.GetBus(Bus: BusName): (SoundGroup)
 	return BusGroups[Bus] or BusGroups.Master;
 end
 
-function SoundManager.SetBusVolume(FirstArg: any, SecondArg: any, ThirdArg: any?): (any)
-	local Bus: BusName = if (FirstArg == SoundManager) then SecondArg else FirstArg;
-	local Volume: number = if (FirstArg == SoundManager) then ThirdArg else SecondArg;
+function SoundManager.SetBusVolume(FirstArgument: any, SecondArgument: any, ThirdArgument: any?): (any)
+	local Bus: BusName = if (FirstArgument == SoundManager) then SecondArgument else FirstArgument;
+	local Volume: number = if (FirstArgument == SoundManager) then ThirdArgument else SecondArgument;
 
 	Ensurer.Rules({
 		{ Bus, 'string' },
@@ -104,9 +104,9 @@ function SoundManager.SetBusVolume(FirstArg: any, SecondArg: any, ThirdArg: any?
 	return SoundManager;
 end
 
-function SoundManager.SetBusMuted(FirstArg: any, SecondArg: any, ThirdArg: any?): (any)
-	local Bus: BusName = if (FirstArg == SoundManager) then SecondArg else FirstArg;
-	local IsMuted: boolean = if (FirstArg == SoundManager) then ThirdArg else SecondArg;
+function SoundManager.SetBusMuted(FirstArgument: any, SecondArgument: any, ThirdArgument: any?): (any)
+	local Bus: BusName = if (FirstArgument == SoundManager) then SecondArgument else FirstArgument;
+	local IsMuted: boolean = if (FirstArgument == SoundManager) then ThirdArgument else SecondArgument;
 
 	Ensurer.Rules({
 		{ Bus, 'string' },
@@ -137,12 +137,12 @@ function SoundManager.PlayOneShot(SoundSource: (string | Sound), Options: OneSho
 		SoundInstance.PlaybackSpeed = BaseSpeed;
 	end
 
-	if ResolvedOptions.RollOffMin then
-		SoundInstance.RollOffMinDistance = ResolvedOptions.RollOffMin;
+	if ResolvedOptions.RollOffMinimum then
+		SoundInstance.RollOffMinDistance = ResolvedOptions.RollOffMinimum;
 	end
 
-	if ResolvedOptions.RollOffMax then
-		SoundInstance.RollOffMaxDistance = ResolvedOptions.RollOffMax;
+	if ResolvedOptions.RollOffMaximum then
+		SoundInstance.RollOffMaxDistance = ResolvedOptions.RollOffMaximum;
 	end
 
 	local CleanupTarget: Instance = SoundInstance;

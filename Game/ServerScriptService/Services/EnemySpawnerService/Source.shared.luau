@@ -58,7 +58,7 @@ local ServerStorage = Services.ServerStorage;
 local TweenService = Services.TweenService;
 local Workspace = Services.Workspace;
 
-local EnemyConfig = Settings.EnemySettings;
+local EnemyConfiguration = Settings.EnemySettings;
 
 local MinimumWalkableNormalY: number = 0.75;
 local MaximumFootprintSlopeDelta: number = 1.25;
@@ -118,7 +118,7 @@ local function CollectEnemyParts(Enemy: Instance): ({ BasePart })
 	return Parts;
 end
 
-local function BuildGroundRaycastParams(ZoneState: ZoneRuntimeState): (RaycastParams)
+local function BuildGroundRaycastParameters(ZoneState: ZoneRuntimeState): (RaycastParams)
 	local ExcludeList: { Instance } = {
 		ZoneState.EnemiesFolder,
 		ZoneState.RegionPart,
@@ -150,13 +150,13 @@ local function BuildGroundRaycastParams(ZoneState: ZoneRuntimeState): (RaycastPa
 		end
 	end
 
-	local RayParams = RaycastParams.new();
-	RayParams.FilterType = Enum.RaycastFilterType.Exclude;
-	RayParams.FilterDescendantsInstances = ExcludeList;
-	RayParams.RespectCanCollide = true;
-	RayParams.IgnoreWater = true;
+	local RaycastParameters = RaycastParams.new();
+	RaycastParameters.FilterType = Enum.RaycastFilterType.Exclude;
+	RaycastParameters.FilterDescendantsInstances = ExcludeList;
+	RaycastParameters.RespectCanCollide = true;
+	RaycastParameters.IgnoreWater = true;
 
-	return RayParams;
+	return RaycastParameters;
 end
 
 local function LookupZoneMetadata(RealmIndex: number, WorldIndex: number, ZoneIndex: number): (any?)
@@ -187,18 +187,18 @@ local function LookupZoneMetadata(RealmIndex: number, WorldIndex: number, ZoneIn
 end
 
 local function GetZoneStats(ZoneState: ZoneRuntimeState): (string, number, number, number)
-	local Configured = EnemyConfig.ZoneStats[ZoneState.ZoneKey];
+	local Configured = EnemyConfiguration.ZoneStats[ZoneState.ZoneKey];
 	local Template = ZoneState.Template;
 
 	local DefaultName: string;
-	local DefaultMin: number;
-	local DefaultMax: number;
+	local DefaultMinimum: number;
+	local DefaultMaximum: number;
 	local DefaultReward: number;
 
 	if Configured then
 		DefaultName = Configured.Name;
-		DefaultMin = Configured.MinHealth;
-		DefaultMax = Configured.MaxHealth;
+		DefaultMinimum = Configured.MinimumHealth;
+		DefaultMaximum = Configured.MaximumHealth;
 		DefaultReward = Configured.BaseReward;
 	else
 		local ProgressionStep: number = math.clamp(
@@ -209,18 +209,18 @@ local function GetZoneStats(ZoneState: ZoneRuntimeState): (string, number, numbe
 		local Scale: number = (8.0 ^ ProgressionStep);
 
 		DefaultName = 'Enemy';
-		DefaultMin = math.round(100.0 * Scale);
-		DefaultMax = math.round(1500.0 * Scale);
+		DefaultMinimum = math.round(100.0 * Scale);
+		DefaultMaximum = math.round(1500.0 * Scale);
 		DefaultReward = math.round(25.0 * (6.0 ^ ProgressionStep));
 	end
 
-	local NameAttr = Template:GetAttribute('DisplayName');
-	local ResolvedName: string = (typeof(NameAttr) == 'string' and NameAttr ~= '') and NameAttr or DefaultName;
-	local MinHealth: number = tonumber(Template:GetAttribute('MinHealth')) or DefaultMin;
-	local MaxHealth: number = math.max(MinHealth, tonumber(Template:GetAttribute('MaxHealth')) or DefaultMax);
+	local NameAttribute = Template:GetAttribute('DisplayName');
+	local ResolvedName: string = (typeof(NameAttribute) == 'string' and NameAttribute ~= '') and NameAttribute or DefaultName;
+	local MinimumHealth: number = tonumber(Template:GetAttribute('MinHealth')) or DefaultMinimum;
+	local MaximumHealth: number = math.max(MinimumHealth, tonumber(Template:GetAttribute('MaxHealth')) or DefaultMaximum);
 	local BaseReward: number = tonumber(Template:GetAttribute('BaseReward')) or DefaultReward;
 
-	return ResolvedName, MinHealth, MaxHealth, BaseReward;
+	return ResolvedName, MinimumHealth, MaximumHealth, BaseReward;
 end
 
 local function GetZoneDangerousness(RealmIndex: number, WorldIndex: number, ZoneIndex: number): (number)
@@ -234,28 +234,28 @@ local function GetZoneDangerousness(RealmIndex: number, WorldIndex: number, Zone
 end
 
 local function ApplySkinVariation(Parts: { BasePart }, IsDangerous: boolean): (Color3)
-	local HueDelta: number = Mathematics.RandomFloat(-EnemyConfig.ColorHueShift, EnemyConfig.ColorHueShift);
-	local SatDelta: number = Mathematics.RandomFloat(-EnemyConfig.ColorSaturationShift, EnemyConfig.ColorSaturationShift);
-	local ValDelta: number = Mathematics.RandomFloat(-EnemyConfig.ColorValueShift, EnemyConfig.ColorValueShift);
+	local HueDelta: number = Mathematics.RandomFloat(-EnemyConfiguration.ColorHueShift, EnemyConfiguration.ColorHueShift);
+	local SaturationDelta: number = Mathematics.RandomFloat(-EnemyConfiguration.ColorSaturationShift, EnemyConfiguration.ColorSaturationShift);
+	local ValueDelta: number = Mathematics.RandomFloat(-EnemyConfiguration.ColorValueShift, EnemyConfiguration.ColorValueShift);
 
-	local AccentColor: Color3 = IsDangerous and EnemyConfig.DangerousHighlightFill or Color3.fromRGB(255, 255, 255);
+	local AccentColor: Color3 = IsDangerous and EnemyConfiguration.DangerousHighlightFill or Color3.fromRGB(255, 255, 255);
 
 	for Index: number, Part in Parts do
-		local H, S, V = Color3.toHSV(Part.Color);
+		local Hue, Saturation, Value = Color3.toHSV(Part.Color);
 		local NextColor: Color3;
 
 		if IsDangerous then
 			local Shifted = Color3.fromHSV(
-				(H + HueDelta) % 1.0,
-				math.clamp((S + 0.18), 0.0, 1.0),
-				math.clamp((V * 0.85), 0.15, 1.0)
+				(Hue + HueDelta) % 1.0,
+				math.clamp((Saturation + 0.18), 0.0, 1.0),
+				math.clamp((Value * 0.85), 0.15, 1.0)
 			);
-			NextColor = Shifted:Lerp(EnemyConfig.DangerousHighlightFill, 0.35);
+			NextColor = Shifted:Lerp(EnemyConfiguration.DangerousHighlightFill, 0.35);
 		else
 			NextColor = Color3.fromHSV(
-				(H + HueDelta) % 1.0,
-				math.clamp((S + SatDelta), 0.0, 1.0),
-				math.clamp((V + ValDelta), 0.05, 1.0)
+				(Hue + HueDelta) % 1.0,
+				math.clamp((Saturation + SaturationDelta), 0.0, 1.0),
+				math.clamp((Value + ValueDelta), 0.05, 1.0)
 			);
 		end
 
@@ -302,7 +302,7 @@ end
 
 local function PlaySinglePartDropAnimation(
 	EnemyPart:      BasePart,
-	GroundPos:      Vector3,
+	GroundPosition: Vector3,
 	TargetRotation: CFrame,
 	FinalSize:      Vector3,
 	Snapshots:      { PartStyleSnapshot },
@@ -311,12 +311,12 @@ local function PlaySinglePartDropAnimation(
 	EnemyJanitor:   any,
 	OnLanded:       (() -> ())
 ): ()
-	local DropDuration: number = Mathematics.RandomFloat(EnemyConfig.DropDurationMinSeconds, EnemyConfig.DropDurationMaxSeconds);
+	local DropDuration: number = Mathematics.RandomFloat(EnemyConfiguration.DropDurationMinimumSeconds, EnemyConfiguration.DropDurationMaximumSeconds);
 	local _, FinalHalfY, _ = SpatialCaster.GetPartWorldHalfExtents(TargetRotation, FinalSize);
 
 	local StartSize: Vector3 = (FinalSize * 0.25);
-	local LandingCenter: Vector3 = Vector3.new(GroundPos.X, (GroundPos.Y + FinalHalfY), GroundPos.Z);
-	local SkyCenter: Vector3 = (LandingCenter + Vector3.new(0.0, EnemyConfig.DropHeight, 0.0));
+	local LandingCenter: Vector3 = Vector3.new(GroundPosition.X, (GroundPosition.Y + FinalHalfY), GroundPosition.Z);
+	local SkyCenter: Vector3 = (LandingCenter + Vector3.new(0.0, EnemyConfiguration.DropHeight, 0.0));
 
 	local TargetCFrame: CFrame = (CFrame.new(LandingCenter) * TargetRotation);
 	local StartCFrame: CFrame = (CFrame.new(SkyCenter) * CFrame.Angles(0.0, math.rad(-140.0), 0.0) * TargetRotation);
@@ -354,16 +354,16 @@ local function PlaySinglePartDropAnimation(
 	EnemyJanitor:Add(FallTween.Completed:Once(function(PlaybackState: Enum.PlaybackState): ()
 		if (PlaybackState ~= Enum.PlaybackState.Completed) or not EnemyPart.Parent then return end
 
-		local ExtX, _, ExtZ = SpatialCaster.GetPartWorldHalfExtents(TargetRotation, FinalSize);
-		SpawnLandingRing(GroundPos, math.max(ExtX, ExtZ), AccentColor, IsDangerous);
+		local HalfExtentX, _, HalfExtentZ = SpatialCaster.GetPartWorldHalfExtents(TargetRotation, FinalSize);
+		SpawnLandingRing(GroundPosition, math.max(HalfExtentX, HalfExtentZ), AccentColor, IsDangerous);
 
 		local SquashedSize: Vector3 = Vector3.new(
-			(FinalSize.X * EnemyConfig.LandingSquashXZ),
-			(FinalSize.Y * EnemyConfig.LandingSquashY),
-			(FinalSize.Z * EnemyConfig.LandingSquashXZ)
+			(FinalSize.X * EnemyConfiguration.LandingSquashXZ),
+			(FinalSize.Y * EnemyConfiguration.LandingSquashY),
+			(FinalSize.Z * EnemyConfiguration.LandingSquashXZ)
 		);
 		local _, SquashedHalfY, _ = SpatialCaster.GetPartWorldHalfExtents(TargetRotation, SquashedSize);
-		local SquashedCFrame: CFrame = (CFrame.new(GroundPos.X, (GroundPos.Y + SquashedHalfY), GroundPos.Z) * TargetRotation);
+		local SquashedCFrame: CFrame = (CFrame.new(GroundPosition.X, (GroundPosition.Y + SquashedHalfY), GroundPosition.Z) * TargetRotation);
 
 		local SquashTween = TweenService:Create(
 			EnemyPart,
@@ -402,20 +402,20 @@ local function PlaySinglePartDropAnimation(
 end
 
 local function PlayModelDropAnimation(
-	EnemyModel:   Model,
-	Parts:        { BasePart },
-	GroundPos:    Vector3,
-	TargetPivot:  CFrame,
-	FinalScale:   number,
-	Snapshots:    { PartStyleSnapshot },
-	AccentColor:  Color3,
-	IsDangerous:  boolean,
-	EnemyJanitor: any,
-	OnLanded:     (() -> ())
+	EnemyModel:     Model,
+	Parts:          { BasePart },
+	GroundPosition: Vector3,
+	TargetPivot:    CFrame,
+	FinalScale:     number,
+	Snapshots:      { PartStyleSnapshot },
+	AccentColor:    Color3,
+	IsDangerous:    boolean,
+	EnemyJanitor:   any,
+	OnLanded:       (() -> ())
 ): ()
-	local DropDuration: number = Mathematics.RandomFloat(EnemyConfig.DropDurationMinSeconds, EnemyConfig.DropDurationMaxSeconds);
+	local DropDuration: number = Mathematics.RandomFloat(EnemyConfiguration.DropDurationMinimumSeconds, EnemyConfiguration.DropDurationMaximumSeconds);
 	local StartScale: number = math.max(0.05, (FinalScale * 0.25));
-	local SkyPivot: CFrame = (CFrame.new(TargetPivot.Position + Vector3.new(0.0, EnemyConfig.DropHeight, 0.0)) * CFrame.Angles(0.0, math.rad(-140.0), 0.0) * TargetPivot.Rotation);
+	local SkyPivot: CFrame = (CFrame.new(TargetPivot.Position + Vector3.new(0.0, EnemyConfiguration.DropHeight, 0.0)) * CFrame.Angles(0.0, math.rad(-140.0), 0.0) * TargetPivot.Rotation);
 
 	EnemyModel:ScaleTo(StartScale);
 	EnemyModel:PivotTo(SkyPivot);
@@ -455,9 +455,9 @@ local function PlayModelDropAnimation(
 				EnemyModel:ScaleTo(FinalScale);
 				EnemyModel:PivotTo(TargetPivot);
 
-				local BMin, BMax = SpatialCaster.GetAssemblyWorldBounds(Parts);
-				local Radius: number = (math.max((BMax.X - BMin.X), (BMax.Z - BMin.Z)) * 0.5);
-				SpawnLandingRing(GroundPos, Radius, AccentColor, IsDangerous);
+				local BoundsMinimum, BoundsMaximum = SpatialCaster.GetAssemblyWorldBounds(Parts);
+				local Radius: number = (math.max((BoundsMaximum.X - BoundsMinimum.X), (BoundsMaximum.Z - BoundsMinimum.Z)) * 0.5);
+				SpawnLandingRing(GroundPosition, Radius, AccentColor, IsDangerous);
 
 				local BounceStart: number = os.clock();
 				local BounceDuration: number = 0.26;
@@ -477,8 +477,8 @@ local function PlayModelDropAnimation(
 						EnemyModel:ScaleTo(math.max(0.05, (FinalScale * PulseFactor)));
 						EnemyModel:PivotTo(TargetPivot);
 
-						local CurrentMin, _ = SpatialCaster.GetAssemblyWorldBounds(Parts);
-						local FloorCorrectionY: number = (GroundPos.Y - CurrentMin.Y);
+						local CurrentMinimum, _ = SpatialCaster.GetAssemblyWorldBounds(Parts);
+						local FloorCorrectionY: number = (GroundPosition.Y - CurrentMinimum.Y);
 
 						if (math.abs(FloorCorrectionY) > 0.0005) then
 							EnemyModel:PivotTo(TargetPivot + Vector3.new(0.0, FloorCorrectionY, 0.0));
@@ -506,33 +506,33 @@ local function PlayModelDropAnimation(
 end
 
 local function PlayMultiPartRootDropAnimation(
-	RootPart:      BasePart,
-	Parts:         { BasePart },
-	GroundPos:     Vector3,
-	TargetRootCF:  CFrame,
-	FinalRootSize: Vector3,
-	ChildOffsets:  { AssemblyChildOffset },
-	Snapshots:     { PartStyleSnapshot },
-	AccentColor:   Color3,
-	IsDangerous:   boolean,
-	EnemyJanitor:  any,
-	OnLanded:      (() -> ())
+	RootPart:                  BasePart,
+	Parts:                     { BasePart },
+	GroundPosition:            Vector3,
+	TargetRootCoordinateFrame: CFrame,
+	FinalRootSize:             Vector3,
+	ChildOffsets:              { AssemblyChildOffset },
+	Snapshots:                 { PartStyleSnapshot },
+	AccentColor:               Color3,
+	IsDangerous:               boolean,
+	EnemyJanitor:              any,
+	OnLanded:                  (() -> ())
 ): ()
-	local DropDuration: number = Mathematics.RandomFloat(EnemyConfig.DropDurationMinSeconds, EnemyConfig.DropDurationMaxSeconds);
-	local SkyRootCF: CFrame = (CFrame.new(TargetRootCF.Position + Vector3.new(0.0, EnemyConfig.DropHeight, 0.0)) * CFrame.Angles(0.0, math.rad(-140.0), 0.0) * TargetRootCF.Rotation);
+	local DropDuration: number = Mathematics.RandomFloat(EnemyConfiguration.DropDurationMinimumSeconds, EnemyConfiguration.DropDurationMaximumSeconds);
+	local SkyRootCoordinateFrame: CFrame = (CFrame.new(TargetRootCoordinateFrame.Position + Vector3.new(0.0, EnemyConfiguration.DropHeight, 0.0)) * CFrame.Angles(0.0, math.rad(-140.0), 0.0) * TargetRootCoordinateFrame.Rotation);
 
-	local function ApplyAssemblyTransform(RootCF: CFrame, UniformRatio: number): ()
+	local function ApplyAssemblyTransform(RootCoordinateFrame: CFrame, UniformRatio: number): ()
 		RootPart.Size = (FinalRootSize * UniformRatio);
-		RootPart.CFrame = RootCF;
+		RootPart.CFrame = RootCoordinateFrame;
 
 		for _: number, Child in ChildOffsets do
 			local ScaledLocal: CFrame = (CFrame.new(Child.RelativeCFrame.Position * UniformRatio) * Child.RelativeCFrame.Rotation);
 			Child.Part.Size = (Child.BaseSize * UniformRatio);
-			Child.Part.CFrame = (RootCF * ScaledLocal);
+			Child.Part.CFrame = (RootCoordinateFrame * ScaledLocal);
 		end
 	end
 
-	ApplyAssemblyTransform(SkyRootCF, 0.25);
+	ApplyAssemblyTransform(SkyRootCoordinateFrame, 0.25);
 
 	for _: number, Snapshot in Snapshots do
 		Snapshot.Part.Transparency = 1.0;
@@ -561,15 +561,15 @@ local function PlayMultiPartRootDropAnimation(
 			local EaseAlpha: number = TweenService:GetValue(RawAlpha, Enum.EasingStyle.Quad, Enum.EasingDirection.In);
 			local Ratio: number = (0.25 + (0.75 * RawAlpha));
 
-			ApplyAssemblyTransform(SkyRootCF:Lerp(TargetRootCF, EaseAlpha), Ratio);
+			ApplyAssemblyTransform(SkyRootCoordinateFrame:Lerp(TargetRootCoordinateFrame, EaseAlpha), Ratio);
 
 			if (RawAlpha >= 1.0) then
 				FallHandle:Stop();
-				ApplyAssemblyTransform(TargetRootCF, 1.0);
+				ApplyAssemblyTransform(TargetRootCoordinateFrame, 1.0);
 
-				local BMin, BMax = SpatialCaster.GetAssemblyWorldBounds(Parts);
-				local Radius: number = (math.max((BMax.X - BMin.X), (BMax.Z - BMin.Z)) * 0.5);
-				SpawnLandingRing(GroundPos, Radius, AccentColor, IsDangerous);
+				local BoundsMinimum, BoundsMaximum = SpatialCaster.GetAssemblyWorldBounds(Parts);
+				local Radius: number = (math.max((BoundsMaximum.X - BoundsMinimum.X), (BoundsMaximum.Z - BoundsMinimum.Z)) * 0.5);
+				SpawnLandingRing(GroundPosition, Radius, AccentColor, IsDangerous);
 
 				local BounceStart: number = os.clock();
 				local BounceDuration: number = 0.26;
@@ -586,18 +586,18 @@ local function PlayMultiPartRootDropAnimation(
 						local BounceAlpha: number = math.clamp(((os.clock() - BounceStart) / BounceDuration), 0.0, 1.0);
 						local PulseFactor: number = (1.0 + (math.sin(BounceAlpha * math.pi) * 0.12));
 
-						ApplyAssemblyTransform(TargetRootCF, PulseFactor);
+						ApplyAssemblyTransform(TargetRootCoordinateFrame, PulseFactor);
 
-						local CurrentMin, _ = SpatialCaster.GetAssemblyWorldBounds(Parts);
-						local FloorCorrectionY: number = (GroundPos.Y - CurrentMin.Y);
+						local CurrentMinimum, _ = SpatialCaster.GetAssemblyWorldBounds(Parts);
+						local FloorCorrectionY: number = (GroundPosition.Y - CurrentMinimum.Y);
 
 						if (math.abs(FloorCorrectionY) > 0.0005) then
-							ApplyAssemblyTransform((TargetRootCF + Vector3.new(0.0, FloorCorrectionY, 0.0)), PulseFactor);
+							ApplyAssemblyTransform((TargetRootCoordinateFrame + Vector3.new(0.0, FloorCorrectionY, 0.0)), PulseFactor);
 						end
 
 						if (BounceAlpha >= 1.0) then
 							BounceHandle:Stop();
-							ApplyAssemblyTransform(TargetRootCF, 1.0);
+							ApplyAssemblyTransform(TargetRootCoordinateFrame, 1.0);
 							OnLanded();
 						end
 					end,
@@ -676,30 +676,30 @@ SpawnEnemyInZone = function(ZoneState: ZoneRuntimeState): (Instance?)
 		return nil;
 	end
 
-	local BaseName, MinHealth, MaxHealth, BaseReward = GetZoneStats(ZoneState);
+	local BaseName, MinimumHealth, MaximumHealth, BaseReward = GetZoneStats(ZoneState);
 	local DangerousChance: number = math.clamp(
-		(EnemyConfig.DangerousBaseChance + (ZoneState.Dangerousness * EnemyConfig.DangerousZoneChanceScale)),
+		(EnemyConfiguration.DangerousBaseChance + (ZoneState.Dangerousness * EnemyConfiguration.DangerousZoneChanceScale)),
 		0.0,
 		0.75
 	);
 	local IsDangerous: boolean = Mathematics.Chance(DangerousChance);
 
-	local RolledHealth: number = Mathematics.RandomInteger(MinHealth, MaxHealth);
-	local FinalMaxHealth: number = IsDangerous
-		and math.round(RolledHealth * EnemyConfig.DangerousHealthMultiplier)
+	local RolledHealth: number = Mathematics.RandomInteger(MinimumHealth, MaximumHealth);
+	local FinalMaximumHealth: number = IsDangerous
+		and math.round(RolledHealth * EnemyConfiguration.DangerousHealthMultiplier)
 		or RolledHealth;
 
-	local HealthRatio: number = (MaxHealth > MinHealth)
-		and ((RolledHealth - MinHealth) / (MaxHealth - MinHealth))
+	local HealthRatio: number = (MaximumHealth > MinimumHealth)
+		and ((RolledHealth - MinimumHealth) / (MaximumHealth - MinimumHealth))
 		or 0.5;
 	local FinalReward: number = math.max(1, math.round(
-		BaseReward * (0.75 + (HealthRatio * 0.75)) * (IsDangerous and EnemyConfig.DangerousRewardMultiplier or 1.0)
+		BaseReward * (0.75 + (HealthRatio * 0.75)) * (IsDangerous and EnemyConfiguration.DangerousRewardMultiplier or 1.0)
 	));
 
-	local ScaleMultiplier: number = Mathematics.RandomFloat(EnemyConfig.ScaleVariationMin, EnemyConfig.ScaleVariationMax);
+	local ScaleMultiplier: number = Mathematics.RandomFloat(EnemyConfiguration.ScaleVariationMinimum, EnemyConfiguration.ScaleVariationMaximum);
 
 	if IsDangerous then
-		ScaleMultiplier *= EnemyConfig.DangerousScaleMultiplier;
+		ScaleMultiplier *= EnemyConfiguration.DangerousScaleMultiplier;
 	end
 
 	local YawRadians: number = math.rad(Mathematics.RandomFloat(-180.0, 180.0));
@@ -714,20 +714,20 @@ SpawnEnemyInZone = function(ZoneState: ZoneRuntimeState): (Instance?)
 		FinalModelScale = math.max(0.05, (ClonedEnemy:GetScale() * ScaleMultiplier));
 		ClonedEnemy:ScaleTo(FinalModelScale);
 
-		local OrigPivot: CFrame = ClonedEnemy:GetPivot();
-		ClonedEnemy:PivotTo(CFrame.new(OrigPivot.Position) * YawCFrame * OrigPivot.Rotation);
+		local OriginalPivot: CFrame = ClonedEnemy:GetPivot();
+		ClonedEnemy:PivotTo(CFrame.new(OriginalPivot.Position) * YawCFrame * OriginalPivot.Rotation);
 	elseif ClonedEnemy:IsA('BasePart') then
 		FinalRootSize = (ClonedEnemy.Size * ScaleMultiplier);
 		TargetSingleRotation = (YawCFrame * ClonedEnemy.CFrame.Rotation);
 
 		if (#Parts > 1) then
-			local OrigRootCF: CFrame = ClonedEnemy.CFrame;
+			local OriginalRootCoordinateFrame: CFrame = ClonedEnemy.CFrame;
 
 			for _: number, Part in Parts do
 				if (Part == ClonedEnemy) then continue end
 
-				local LocalCF: CFrame = OrigRootCF:ToObjectSpace(Part.CFrame);
-				local ScaledLocal: CFrame = (CFrame.new(LocalCF.Position * ScaleMultiplier) * LocalCF.Rotation);
+				local LocalCoordinateFrame: CFrame = OriginalRootCoordinateFrame:ToObjectSpace(Part.CFrame);
+				local ScaledLocal: CFrame = (CFrame.new(LocalCoordinateFrame.Position * ScaleMultiplier) * LocalCoordinateFrame.Rotation);
 
 				table.insert(MultiPartChildOffsets, {
 					Part           = Part,
@@ -746,11 +746,11 @@ SpawnEnemyInZone = function(ZoneState: ZoneRuntimeState): (Instance?)
 		end
 	end
 
-	local MeasuredMin, MeasuredMax = SpatialCaster.GetAssemblyWorldBounds(Parts);
-	local EnemyHeight: number = math.max(0.1, (MeasuredMax.Y - MeasuredMin.Y));
-	local SquashMargin: number = (#Parts == 1 and ClonedEnemy:IsA('BasePart')) and EnemyConfig.LandingSquashXZ or 1.12;
-	local FootprintHalfX: number = (((MeasuredMax.X - MeasuredMin.X) * 0.5) * SquashMargin);
-	local FootprintHalfZ: number = (((MeasuredMax.Z - MeasuredMin.Z) * 0.5) * SquashMargin);
+	local MeasuredMinimum, MeasuredMaximum = SpatialCaster.GetAssemblyWorldBounds(Parts);
+	local EnemyHeight: number = math.max(0.1, (MeasuredMaximum.Y - MeasuredMinimum.Y));
+	local SquashMargin: number = (#Parts == 1 and ClonedEnemy:IsA('BasePart')) and EnemyConfiguration.LandingSquashXZ or 1.12;
+	local FootprintHalfX: number = (((MeasuredMaximum.X - MeasuredMinimum.X) * 0.5) * SquashMargin);
+	local FootprintHalfZ: number = (((MeasuredMaximum.Z - MeasuredMinimum.Z) * 0.5) * SquashMargin);
 
 	local ObstacleContainers: { Instance }? = ZoneState.BuildingsFolder and { ZoneState.BuildingsFolder } or nil;
 	local GroundPosition: Vector3? = SpawnerEngine:PickGroundedPosition(
@@ -759,11 +759,11 @@ SpawnEnemyInZone = function(ZoneState: ZoneRuntimeState): (Instance?)
 		FootprintHalfZ,
 		EnemyHeight,
 		{
-			RayParams                  = BuildGroundRaycastParams(ZoneState),
+			RaycastParameters          = BuildGroundRaycastParameters(ZoneState),
 			ObstacleContainers         = ObstacleContainers,
 			OccupiedPositions          = ZoneState.Pool.ActiveEntries,
-			MinimumSpacing             = EnemyConfig.MinimumSpacing,
-			MaximumAttempts            = math.max(EnemyConfig.MaximumSpawnAttempts, 24),
+			MinimumSpacing             = EnemyConfiguration.MinimumSpacing,
+			MaximumAttempts            = math.max(EnemyConfiguration.MaximumSpawnAttempts, 24),
 			GroundSearchExtraDepth     = GroundSearchExtraDepth,
 			MinimumWalkableNormalY     = MinimumWalkableNormalY,
 			MaximumFootprintSlopeDelta = MaximumFootprintSlopeDelta,
@@ -781,16 +781,16 @@ SpawnEnemyInZone = function(ZoneState: ZoneRuntimeState): (Instance?)
 	end
 
 	local ResolvedGround: Vector3 = GroundPosition :: Vector3;
-	local MeasuredCenterX: number = ((MeasuredMin.X + MeasuredMax.X) * 0.5);
-	local MeasuredCenterZ: number = ((MeasuredMin.Z + MeasuredMax.Z) * 0.5);
+	local MeasuredCenterX: number = ((MeasuredMinimum.X + MeasuredMaximum.X) * 0.5);
+	local MeasuredCenterZ: number = ((MeasuredMinimum.Z + MeasuredMaximum.Z) * 0.5);
 	local GroundShift: Vector3 = Vector3.new(
 		(ResolvedGround.X - MeasuredCenterX),
-		(ResolvedGround.Y - MeasuredMin.Y),
+		(ResolvedGround.Y - MeasuredMinimum.Y),
 		(ResolvedGround.Z - MeasuredCenterZ)
 	);
 
 	local DisplayName: string = IsDangerous
-		and `{EnemyConfig.DangerousTitle} {BaseName}`
+		and `{EnemyConfiguration.DangerousTitle} {BaseName}`
 		or BaseName;
 
 	local AccentColor: Color3 = ApplySkinVariation(Parts, IsDangerous);
@@ -813,16 +813,16 @@ SpawnEnemyInZone = function(ZoneState: ZoneRuntimeState): (Instance?)
 			AttachedHighlight = true;
 
 			Cacher('Highlight', 'DangerousHighlight', ClonedEnemy, {
-				FillColor           = EnemyConfig.DangerousHighlightFill,
+				FillColor           = EnemyConfiguration.DangerousHighlightFill,
 				FillTransparency    = 0.78,
-				OutlineColor        = EnemyConfig.DangerousHighlightOutline,
+				OutlineColor        = EnemyConfiguration.DangerousHighlightOutline,
 				OutlineTransparency = 0.05,
 				DepthMode           = Enum.HighlightDepthMode.Occluded,
 			});
 		end
 
 		Cacher('PointLight', 'DangerousGlow', Parts[1], {
-			Color      = EnemyConfig.DangerousHighlightFill,
+			Color      = EnemyConfiguration.DangerousHighlightFill,
 			Brightness = 1.6,
 			Range      = 12.0,
 		});
@@ -830,27 +830,27 @@ SpawnEnemyInZone = function(ZoneState: ZoneRuntimeState): (Instance?)
 
 	ZoneState.SpawnSequence += 1;
 
-	local EnemyID: string = `{ZoneState.ZoneKey} - {Typewriter.Pad(ZoneState.SpawnSequence, 3)}`;
+	local EnemyIdentifier: string = `{ZoneState.ZoneKey} - {Typewriter.Pad(ZoneState.SpawnSequence, 3)}`;
 
-	ClonedEnemy.Name = `{DisplayName} [{EnemyID}]`;
-	ClonedEnemy:SetAttribute('EnemyID', EnemyID);
+	ClonedEnemy.Name = `{DisplayName} [{EnemyIdentifier}]`;
+	ClonedEnemy:SetAttribute('EnemyID', EnemyIdentifier);
 	ClonedEnemy:SetAttribute('RealmIndex', ZoneState.RealmIndex);
 	ClonedEnemy:SetAttribute('WorldIndex', ZoneState.WorldIndex);
 	ClonedEnemy:SetAttribute('ZoneIndex', ZoneState.ZoneIndex);
 	ClonedEnemy:SetAttribute('ZoneKey', ZoneState.ZoneKey);
 	ClonedEnemy:SetAttribute('DisplayName', DisplayName);
-	ClonedEnemy:SetAttribute('Tier', IsDangerous and EnemyConfig.DangerousTitle or 'Normal');
+	ClonedEnemy:SetAttribute('Tier', IsDangerous and EnemyConfiguration.DangerousTitle or 'Normal');
 	ClonedEnemy:SetAttribute('IsDangerous', IsDangerous);
-	ClonedEnemy:SetAttribute('MaxHealth', FinalMaxHealth);
-	ClonedEnemy:SetAttribute('Health', FinalMaxHealth);
+	ClonedEnemy:SetAttribute('MaxHealth', FinalMaximumHealth);
+	ClonedEnemy:SetAttribute('Health', FinalMaximumHealth);
 	ClonedEnemy:SetAttribute('Reward', FinalReward);
 	ClonedEnemy:SetAttribute('Spawning', true);
 
 	local Humanoid = ClonedEnemy:FindFirstChildOfClass('Humanoid');
 
 	if Humanoid then
-		Humanoid.MaxHealth = FinalMaxHealth;
-		Humanoid.Health = FinalMaxHealth;
+		Humanoid.MaxHealth = FinalMaximumHealth;
+		Humanoid.Health = FinalMaximumHealth;
 	end
 
 	ZoneState.Pool:RegisterEntry(ClonedEnemy, ResolvedGround);
@@ -880,9 +880,9 @@ SpawnEnemyInZone = function(ZoneState: ZoneRuntimeState): (Instance?)
 			PlayDefeatEffect(ClonedEnemy, Parts);
 		end
 
-		local MinCount: number = math.max(1, tonumber(ZoneState.RegionPart:GetAttribute('MinimumEnemies')) or EnemyConfig.MinimumPerZone);
-		local MaxCount: number = math.max(MinCount, tonumber(ZoneState.RegionPart:GetAttribute('MaximumEnemies')) or EnemyConfig.MaximumPerZone);
-		ZoneState.Pool:ScheduleReplenish(MinCount, MaxCount);
+		local MinimumCount: number = math.max(1, tonumber(ZoneState.RegionPart:GetAttribute('MinimumEnemies')) or EnemyConfiguration.MinimumPerZone);
+		local MaximumCount: number = math.max(MinimumCount, tonumber(ZoneState.RegionPart:GetAttribute('MaximumEnemies')) or EnemyConfiguration.MaximumPerZone);
+		ZoneState.Pool:ScheduleReplenish(MinimumCount, MaximumCount);
 	end
 
 	EnemyJanitor:Add(ClonedEnemy:GetAttributeChangedSignal('Health'):Connect(function(): ()
@@ -920,8 +920,8 @@ SpawnEnemyInZone = function(ZoneState: ZoneRuntimeState): (Instance?)
 		if (#Parts == 1) then
 			PlaySinglePartDropAnimation(ClonedEnemy, ResolvedGround, TargetSingleRotation, FinalRootSize, Snapshots, AccentColor, IsDangerous, EnemyJanitor, OnLanded);
 		else
-			local TargetRootCF: CFrame = (ClonedEnemy.CFrame + GroundShift);
-			PlayMultiPartRootDropAnimation(ClonedEnemy, Parts, ResolvedGround, TargetRootCF, FinalRootSize, MultiPartChildOffsets, Snapshots, AccentColor, IsDangerous, EnemyJanitor, OnLanded);
+			local TargetRootCoordinateFrame: CFrame = (ClonedEnemy.CFrame + GroundShift);
+			PlayMultiPartRootDropAnimation(ClonedEnemy, Parts, ResolvedGround, TargetRootCoordinateFrame, FinalRootSize, MultiPartChildOffsets, Snapshots, AccentColor, IsDangerous, EnemyJanitor, OnLanded);
 		end
 	else
 		OnLanded();
@@ -971,8 +971,8 @@ local function DiscoverZones(): ()
 		TemplateInstance.Name = `Zone_{RealmIndex}_{WorldIndex}_{ZoneIndex}_Template`;
 		TemplateInstance.Parent = Archive;
 
-		local MinCount: number = math.max(1, tonumber(Descendant:GetAttribute('MinimumEnemies')) or EnemyConfig.MinimumPerZone);
-		local MaxCount: number = math.max(MinCount, tonumber(Descendant:GetAttribute('MaximumEnemies')) or EnemyConfig.MaximumPerZone);
+		local MinimumCount: number = math.max(1, tonumber(Descendant:GetAttribute('MinimumEnemies')) or EnemyConfiguration.MinimumPerZone);
+		local MaximumCount: number = math.max(MinimumCount, tonumber(Descendant:GetAttribute('MaximumEnemies')) or EnemyConfiguration.MaximumPerZone);
 
 		local ZoneState: ZoneRuntimeState;
 
@@ -993,14 +993,14 @@ local function DiscoverZones(): ()
 		};
 
 		ZoneState.Pool = SpawnerEngine:CreateManagedPool({
-			MinimumCount      = MinCount,
-			MaximumCount      = MaxCount,
-			ReplenishDelayMin = EnemyConfig.ReplenishDelayMinSeconds,
-			ReplenishDelayMax = EnemyConfig.ReplenishDelayMaxSeconds,
-			ShouldContinue    = function(): (boolean)
+			MinimumCount          = MinimumCount,
+			MaximumCount          = MaximumCount,
+			ReplenishDelayMinimum = EnemyConfiguration.ReplenishDelayMinimumSeconds,
+			ReplenishDelayMaximum = EnemyConfiguration.ReplenishDelayMaximumSeconds,
+			ShouldContinue        = function(): (boolean)
 				return IsRunning and (ZoneState.ZoneFolder.Parent ~= nil);
 			end,
-			SpawnCallback     = function(): (Instance?)
+			SpawnCallback         = function(): (Instance?)
 				return SpawnEnemyInZone(ZoneState);
 			end,
 		});
@@ -1035,7 +1035,7 @@ EnemySpawnerService = Constructor.Service({
 					if not IsRunning then break end
 
 					SpawnEnemyInZone(ZoneState);
-					task.wait(EnemyConfig.InitialSpawnStaggerSeconds);
+					task.wait(EnemyConfiguration.InitialSpawnStaggerSeconds);
 				end
 			end);
 		end

@@ -19,10 +19,14 @@ local Table = {
 local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
+local Enumerated = Library.Module.Enumerated;
 local Blunderer = Library.Module.Blunderer;
 local Ensurer = Library.Module.Ensurer;
 local Logger = Library.Module.Logger;
 
+local EmptyTableSentinel = Enumerated.Table.EmptyTable;
+local NumericIndexSentinel = Enumerated.Table.NumericIndex;
+local NumericIndexSegment: string = tostring(NumericIndexSentinel);
 local DefaultRandom: Random = Random.new();
 
 
@@ -195,8 +199,8 @@ local function FlattenInto(
 
 		if SimplifyIndex then
 			if (tonumber(NormalizedKey) ~= nil) then
-				NormalizedKey = '{NUMBER}';
-			elseif (NormalizedKey == '{NUMBER}') then
+				NormalizedKey = NumericIndexSentinel;
+			elseif (NormalizedKey == NumericIndexSentinel) or (NormalizedKey == NumericIndexSegment) then
 				NormalizedKey = '1';
 			end
 		end
@@ -215,7 +219,7 @@ local function FlattenInto(
 			end
 
 			if KeepTables then
-				ResultTable[NewKey] = '{EMPTY TABLE}';
+				ResultTable[NewKey] = EmptyTableSentinel;
 			end
 		else
 			ResultTable[NewKey] = EntryValue;
@@ -252,8 +256,8 @@ local function SetExpandedPath(
 
 		if SimplifyIndex then
 			if (tonumber(RawSegment) ~= nil) then
-				FinalSegment = '{NUMBER}';
-			elseif (RawSegment == '{NUMBER}') then
+				FinalSegment = NumericIndexSentinel;
+			elseif (RawSegment == NumericIndexSegment) then
 				FinalSegment = 1;
 			end
 		elseif ConvertNumericSegments or (typeof(RawKey) == 'number') then
@@ -270,7 +274,7 @@ local function SetExpandedPath(
 			end
 
 			Cursor = Cursor[FinalSegment];
-		elseif (Value == '{EMPTY TABLE}') then
+		elseif (Value == EmptyTableSentinel) then
 			if (typeof(Cursor[FinalSegment]) ~= 'table') then
 				Cursor[FinalSegment] = { };
 			end
@@ -388,55 +392,6 @@ local function MergeRecursive(
 	return TargetTable;
 end
 
-local function ApplySelfExpression(CurrentValue: any, RawExpression: any): (any)
-	if (typeof(RawExpression) ~= 'string') then
-		return RawExpression;
-	end
-
-	local Operator: string?, RawOperand: string? = string.match(RawExpression, '^%s*{SELF}%s*([%+%-*%/%^])%s*([%-%d%.eE%+]+)%s*$');
-
-	if not Operator or not RawOperand then
-		return RawExpression;
-	end
-
-	local OperandNumber: number? = tonumber(RawOperand);
-
-	if not OperandNumber then
-		return RawExpression;
-	end
-
-	local CurrentNumber: number = (typeof(CurrentValue) == 'number') and CurrentValue or 0.0;
-	local ComputedValue: number;
-
-	if (Operator == '+') then
-		ComputedValue = (CurrentNumber + OperandNumber);
-	elseif (Operator == '-') then
-		ComputedValue = (CurrentNumber - OperandNumber);
-	elseif (Operator == '*') then
-		ComputedValue = (CurrentNumber * OperandNumber);
-	elseif (Operator == '/') then
-		if (OperandNumber == 0.0) then
-			Logger.Warn('Division by zero ignored in {SELF} expression.', 'Table');
-
-			return CurrentNumber;
-		end
-
-		ComputedValue = (CurrentNumber / OperandNumber);
-	elseif (Operator == '^') then
-		ComputedValue = (CurrentNumber ^ OperandNumber);
-	else
-		return RawExpression;
-	end
-
-	if (ComputedValue ~= ComputedValue) then
-		Logger.Warn('Non-finite NaN result ignored in {SELF} expression.', 'Table');
-
-		return CurrentNumber;
-	end
-
-	return ComputedValue;
-end
-
 local function ResolvePathKey(TargetTable: { [any]: any }, Segment: string): (any)
 	if (TargetTable[Segment] ~= nil) then
 		return Segment;
@@ -455,18 +410,18 @@ local function ApplyMutation(
 	Container: { [any]: any },
 	EntryKey:  any,
 	NewValue:  any,
-	NewKey:    (number | string | boolean)?
+	NewKey:    any?
 ): ()
 	local ExistingValue: any = Container[EntryKey];
 
 	if (typeof(ExistingValue) == 'table') and (NewKey ~= nil) and (NewKey ~= '') then
-		if (NewKey == '{NUMBER}') then
-			table.insert(ExistingValue, ApplySelfExpression(nil, NewValue));
+		if (NewKey == NumericIndexSentinel) then
+			table.insert(ExistingValue, NewValue);
 		else
-			ExistingValue[NewKey] = ApplySelfExpression(ExistingValue[NewKey], NewValue);
+			ExistingValue[NewKey] = NewValue;
 		end
 	else
-		Container[EntryKey] = ApplySelfExpression(ExistingValue, NewValue);
+		Container[EntryKey] = NewValue;
 	end
 end
 
@@ -474,7 +429,7 @@ local function ModifyRecursive(
 	SourceTable: { [any]: any },
 	Key:         any,
 	NewValue:    any,
-	NewKey:      (number | string | boolean)?,
+	NewKey:      any?,
 	Visited:     { [any]: boolean }
 ): ({ [any]: any })
 	if Visited[SourceTable] then
@@ -706,7 +661,7 @@ function Table.Modify(
 	SourceTable:    { [any]: any },
 	Key:            any,
 	NewValue:       any,
-	NewKey:         (number | string | boolean)?,
+	NewKey:         any?,
 	Disambiguation: boolean?
 ): ({ [any]: any })
 	Ensurer.Rules({

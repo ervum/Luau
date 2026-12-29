@@ -192,9 +192,9 @@ function WindowClass:_ComputeBottomPeekPosition(PeekPixels: number): (UDim2)
 		ScreenBottomY = self._Manager:GetViewportSize().Y;
 	end
 
-	local ParentAbsPos, _ = self:_GetParentGeometry();
+	local ParentAbsolutePosition, _ = self:_GetParentGeometry();
 	local FrameHeight: number = math.max(self.Frame.AbsoluteSize.Y, 160.0);
-	local LocalBottomY: number = (ScreenBottomY - ParentAbsPos.Y);
+	local LocalBottomY: number = (ScreenBottomY - ParentAbsolutePosition.Y);
 	local LocalAnchorY: number = (LocalBottomY - PeekPixels + (FrameHeight * self.Frame.AnchorPoint.Y));
 
 	return UDim2.new(
@@ -255,7 +255,7 @@ function WindowClass:_CancelTransformTweens(): ()
 	end
 end
 
-function WindowClass:_SyncZOrder(Prioritize: boolean): ()
+function WindowClass:_SynchronizeZOrder(Prioritize: boolean): ()
 	local Manager = self._Manager;
 	local AllWindows = Manager._Windows;
 	local Ordered: { any } = { };
@@ -358,8 +358,8 @@ function WindowClass:_BindDragging(): ()
 		end
 
 		local PointerPosition: Vector2 = self:_GetPointerInGuiSpace();
-		local FrameAnchorAbs: Vector2 = (self.Frame.AbsolutePosition + (self.Frame.AbsoluteSize * self.Frame.AnchorPoint));
-		local GrabOffset: Vector2 = (PointerPosition - FrameAnchorAbs);
+		local FrameAnchorAbsolute: Vector2 = (self.Frame.AbsolutePosition + (self.Frame.AbsoluteSize * self.Frame.AnchorPoint));
+		local GrabOffset: Vector2 = (PointerPosition - FrameAnchorAbsolute);
 
 		self._DragStartPointerY = PointerPosition.Y;
 		self._IsDragging = true;
@@ -370,15 +370,15 @@ function WindowClass:_BindDragging(): ()
 				if not self._IsDragging then return end
 
 				local CurrentPointer: Vector2 = self:_GetPointerInGuiSpace();
-				local ParentAbsPos, ParentAbsSize = self:_GetParentGeometry();
+				local ParentAbsolutePosition, ParentAbsoluteSize = self:_GetParentGeometry();
 
-				if (ParentAbsSize.X <= 0.0) or (ParentAbsSize.Y <= 0.0) then return end
+				if (ParentAbsoluteSize.X <= 0.0) or (ParentAbsoluteSize.Y <= 0.0) then return end
 
-				local TargetLocal: Vector2 = ((CurrentPointer - GrabOffset) - ParentAbsPos);
+				local TargetLocal: Vector2 = ((CurrentPointer - GrabOffset) - ParentAbsolutePosition);
 
 				if self._IsPeeking then
 					---> Follow pointer smoothly upward from below the screen edge without clamping to 0.95.
-					local LocalY: number = math.max(TargetLocal.Y, (ParentAbsSize.Y * 0.25));
+					local LocalY: number = math.max(TargetLocal.Y, (ParentAbsoluteSize.Y * 0.25));
 					self.Frame.Position = UDim2.new(
 						self.Defaults.Position.X.Scale,
 						self.Defaults.Position.X.Offset,
@@ -386,8 +386,8 @@ function WindowClass:_BindDragging(): ()
 						math.round(LocalY)
 					);
 				else
-					local TargetHorizontalScale: number = math.clamp((TargetLocal.X / ParentAbsSize.X), 0.05, 0.95);
-					local TargetVerticalScale: number = math.clamp((TargetLocal.Y / ParentAbsSize.Y), 0.05, 0.95);
+					local TargetHorizontalScale: number = math.clamp((TargetLocal.X / ParentAbsoluteSize.X), 0.05, 0.95);
+					local TargetVerticalScale: number = math.clamp((TargetLocal.Y / ParentAbsoluteSize.Y), 0.05, 0.95);
 
 					self:_TweenPosition(UDim2.fromScale(TargetHorizontalScale, TargetVerticalScale), 0.08);
 				end
@@ -510,17 +510,17 @@ function WindowClass:_BindResizing(): ()
 				Method = function(): ()
 					if not IsResizing then return end
 
-					local _, ParentAbsSize = self:_GetParentGeometry();
+					local _, ParentAbsoluteSize = self:_GetParentGeometry();
 
-					if (ParentAbsSize.X <= 0.0) or (ParentAbsSize.Y <= 0.0) then return end
+					if (ParentAbsoluteSize.X <= 0.0) or (ParentAbsoluteSize.Y <= 0.0) then return end
 
 					local Pointer: Vector2 = self:_GetPointerInGuiSpace();
 					local Center: Vector2 = (self.Frame.AbsolutePosition + (self.Frame.AbsoluteSize * 0.5));
 					local HalfWidth: number = math.abs(Pointer.X - Center.X);
 					local HalfHeight: number = math.abs(Pointer.Y - Center.Y);
 
-					local ScaleX: number = math.clamp(((HalfWidth * 2.0) / ParentAbsSize.X), MinimumScale.X, MaximumScale.X);
-					local ScaleY: number = math.clamp(((HalfHeight * 2.0) / ParentAbsSize.Y), MinimumScale.Y, MaximumScale.Y);
+					local ScaleX: number = math.clamp(((HalfWidth * 2.0) / ParentAbsoluteSize.X), MinimumScale.X, MaximumScale.X);
+					local ScaleY: number = math.clamp(((HalfHeight * 2.0) / ParentAbsoluteSize.Y), MinimumScale.Y, MaximumScale.Y);
 
 					self:_TweenSize(UDim2.fromScale(ScaleX, ScaleY), 0.08);
 				end,
@@ -570,7 +570,7 @@ function WindowClass:_BindParallaxBackground(): ()
 end
 
 function WindowClass:Focus(): (WindowHandle)
-	self:_SyncZOrder(true);
+	self:_SynchronizeZOrder(true);
 
 	return (self :: any) :: WindowHandle;
 end
@@ -617,7 +617,7 @@ function WindowClass:Close(FromProximity: boolean?): (WindowHandle)
 	end
 
 	if not self.Frame.Visible then
-		self:_SyncZOrder(false);
+		self:_SynchronizeZOrder(false);
 		self.OpenedChanged:Fire(false);
 
 		return (self :: any) :: WindowHandle;
@@ -629,7 +629,7 @@ function WindowClass:Close(FromProximity: boolean?): (WindowHandle)
 		if (PlaybackState == Enum.PlaybackState.Completed) and not self._Opened and not self._IsPeeking then
 			self.Frame.Visible = false;
 			self.Frame.Position = PositionPresets.OffscreenBottom;
-			self:_SyncZOrder(false);
+			self:_SynchronizeZOrder(false);
 		end
 	end);
 
@@ -705,8 +705,8 @@ function WindowClass:SetProximityProgress(Progress: number, AutoOpenThreshold: n
 
 	local NormalizedPeek: number = math.clamp((ClampedProgress / math.max(Threshold, 0.01)), 0.0, 1.0);
 	local FrameHeight: number = math.max(self.Frame.AbsoluteSize.Y, 160.0);
-	local MaxPeekPixels: number = self._Configuration.PeekOffsetPixels or math.max(math.floor(FrameHeight * 0.35), 96);
-	local CurrentPeekPixels: number = math.round(-16 + (NormalizedPeek * (MaxPeekPixels + 16)));
+	local MaximumPeekPixels: number = self._Configuration.PeekOffsetPixels or math.max(math.floor(FrameHeight * 0.35), 96);
+	local CurrentPeekPixels: number = math.round(-16 + (NormalizedPeek * (MaximumPeekPixels + 16)));
 	local TargetPosition: UDim2 = self:_ComputeBottomPeekPosition(CurrentPeekPixels);
 
 	self._LastPeekPosition = TargetPosition;
