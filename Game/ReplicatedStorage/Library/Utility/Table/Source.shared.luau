@@ -29,6 +29,12 @@ local NumericIndexSentinel = Enumerated.Table.NumericIndex;
 local NumericIndexSegment: string = tostring(NumericIndexSentinel);
 local DefaultRandom: Random = Random.new();
 
+export type TableDifference = {
+	Added:   { [any]: any },
+	Removed: { [any]: any },
+	Changed: { [any]: any },
+};
+
 
 
 local function IsArrayIndex(EntryKey: any): (boolean)
@@ -707,12 +713,268 @@ function Table.Modify(
 	return Blunderer.Run(ModifyRecursive, { SourceTable, Key, NewValue, NewKey, { } });
 end
 
-function Table.Shuffle(SourceTable: { any }, RandomGenerator: any?, InPlace: boolean?): ({ any })
-	Ensurer.Rules({
-		{ SourceTable, 'table' },
-		{ InPlace, 'boolean?' },
-	});
+local function IsPureArray(SourceTable: { [any]: any }): (boolean)
+	local ElementCount: number = 0;
 
+	for EntryKey: any in SourceTable do
+		if not IsArrayIndex(EntryKey) then
+			return false;
+		end
+
+		ElementCount += 1;
+	end
+
+	return (ElementCount == #SourceTable);
+end
+
+local function EnsureInternal(SourceTable: { [any]: any }, DotPath: string, DefaultValue: any?): (any)
+	local Segments: { string } = { };
+
+	for Segment: string in string.gmatch(DotPath, '[^%.]+') do
+		table.insert(Segments, Segment);
+	end
+
+	local SegmentCount: number = #Segments;
+
+	if (SegmentCount == 0) then
+		return SourceTable;
+	end
+
+	local Cursor: { [any]: any } = SourceTable;
+
+	for Index: number = 1, (SegmentCount - 1) do
+		local ResolvedKey: any = ResolvePathKey(Cursor, Segments[Index]);
+
+		if (typeof(Cursor[ResolvedKey]) ~= 'table') then
+			Cursor[ResolvedKey] = { };
+		end
+
+		Cursor = Cursor[ResolvedKey];
+	end
+
+	local FinalKey: any = ResolvePathKey(Cursor, Segments[SegmentCount]);
+
+	if (Cursor[FinalKey] == nil) then
+		if (DefaultValue == nil) then
+			Cursor[FinalKey] = { };
+		elseif (typeof(DefaultValue) == 'table') then
+			Cursor[FinalKey] = CloneRecursive(DefaultValue, false, { });
+		else
+			Cursor[FinalKey] = DefaultValue;
+		end
+	end
+
+	return Cursor[FinalKey];
+end
+
+local function DeleteInternal(SourceTable: { [any]: any }, DotPath: string): (boolean, any)
+	local Segments: { string } = { };
+
+	for Segment: string in string.gmatch(DotPath, '[^%.]+') do
+		table.insert(Segments, Segment);
+	end
+
+	local SegmentCount: number = #Segments;
+
+	if (SegmentCount == 0) then
+		return false, nil;
+	end
+
+	local Cursor: { [any]: any } = SourceTable;
+
+	for Index: number = 1, (SegmentCount - 1) do
+		local ResolvedKey: any = ResolvePathKey(Cursor, Segments[Index]);
+		local NextContainer: any = Cursor[ResolvedKey];
+
+		if (typeof(NextContainer) ~= 'table') then
+			return false, nil;
+		end
+
+		Cursor = NextContainer;
+	end
+
+	local FinalKey: any = ResolvePathKey(Cursor, Segments[SegmentCount]);
+	local PreviousValue: any = Cursor[FinalKey];
+
+	if (PreviousValue == nil) then
+		return false, nil;
+	end
+
+	Cursor[FinalKey] = nil;
+
+	return true, PreviousValue;
+end
+
+local function WalkInternal(
+	SourceTable:     { [any]: any },
+	VisitorCallback: ((DotPath: string, EntryKey: any, EntryValue: any, ParentTable: { [any]: any }) -> ()),
+	Prefix:          string,
+	Seen:            { [any]: boolean }
+): ()
+	if Seen[SourceTable] then return end
+
+	Seen[SourceTable] = true;
+
+	for EntryKey: any, EntryValue: any in SourceTable do
+		local KeyText: string = tostring(EntryKey);
+		local CurrentPath: string = (Prefix ~= '') and `{Prefix}.{KeyText}` or KeyText;
+
+		VisitorCallback(CurrentPath, EntryKey, EntryValue, SourceTable);
+
+		if (typeof(EntryValue) == 'table') then
+			WalkInternal(EntryValue, VisitorCallback, CurrentPath, Seen);
+		end
+	end
+
+	Seen[SourceTable] = nil;
+end
+
+local function MapInternal(
+	SourceTable:    { [any]: any },
+	MapperCallback: ((EntryValue: any, EntryKey: any) -> (any))
+): ({ [any]: any })
+	local Result: { [any]: any } = { };
+
+	for EntryKey: any, EntryValue: any in SourceTable do
+		Result[EntryKey] = MapperCallback(EntryValue, EntryKey);
+	end
+
+	return Result;
+end
+
+local function FilterInternal(
+	SourceTable:       { [any]: any },
+	PredicateCallback: ((EntryValue: any, EntryKey: any) -> (boolean))
+): ({ [any]: any })
+	local Result: { [any]: any } = { };
+
+	if IsPureArray(SourceTable) then
+		for Index: number = 1, #SourceTable do
+			local EntryValue: any = SourceTable[Index];
+
+			if PredicateCallback(EntryValue, Index) then
+				table.insert(Result, EntryValue);
+			end
+		end
+	else
+		for EntryKey: any, EntryValue: any in SourceTable do
+			if PredicateCallback(EntryValue, EntryKey) then
+				Result[EntryKey] = EntryValue;
+			end
+		end
+	end
+
+	return Result;
+end
+
+local function DifferenceInternal(BeforeTable: { [any]: any }, AfterTable: { [any]: any }): (TableDifference)
+	local Added: { [any]: any } = { };
+	local Removed: { [any]: any } = { };
+	local Changed: { [any]: any } = { };
+
+	for EntryKey: any, BeforeValue: any in BeforeTable do
+		local AfterValue: any = AfterTable[EntryKey];
+
+		if (AfterValue == nil) then
+			Removed[EntryKey] = (typeof(BeforeValue) == 'table') and CloneRecursive(BeforeValue, false, { }) or BeforeValue;
+		elseif (typeof(BeforeValue) == 'table') and (typeof(AfterValue) == 'table') then
+			if not CompareRecursive(BeforeValue, AfterValue, { }) then
+				local NestedDifference = DifferenceInternal(BeforeValue, AfterValue);
+				Changed[EntryKey] = {
+					Nested     = true,
+					Difference = NestedDifference,
+				};
+			end
+		elseif not PrimitiveEqual(BeforeValue, AfterValue) then
+			Changed[EntryKey] = {
+				Nested = false,
+				Before = BeforeValue,
+				After  = AfterValue,
+			};
+		end
+	end
+
+	for EntryKey: any, AfterValue: any in AfterTable do
+		if (BeforeTable[EntryKey] == nil) then
+			Added[EntryKey] = (typeof(AfterValue) == 'table') and CloneRecursive(AfterValue, false, { }) or AfterValue;
+		end
+	end
+
+	return {
+		Added   = Added,
+		Removed = Removed,
+		Changed = Changed,
+	};
+end
+
+local function PatchInternal(TargetTable: { [any]: any }, DifferenceTable: TableDifference): ({ [any]: any })
+	if DifferenceTable.Removed then
+		for EntryKey: any in DifferenceTable.Removed do
+			TargetTable[EntryKey] = nil;
+		end
+	end
+
+	if DifferenceTable.Added then
+		for EntryKey: any, AddedValue: any in DifferenceTable.Added do
+			TargetTable[EntryKey] = (typeof(AddedValue) == 'table') and CloneRecursive(AddedValue, false, { }) or AddedValue;
+		end
+	end
+
+	if DifferenceTable.Changed then
+		for EntryKey: any, ChangeRecord: any in DifferenceTable.Changed do
+			if (typeof(ChangeRecord) == 'table') and (ChangeRecord.Nested == true) and (typeof(ChangeRecord.Difference) == 'table') then
+				if (typeof(TargetTable[EntryKey]) ~= 'table') then
+					TargetTable[EntryKey] = { };
+				end
+
+				PatchInternal(TargetTable[EntryKey], ChangeRecord.Difference);
+			elseif (typeof(ChangeRecord) == 'table') then
+				local AfterValue: any = ChangeRecord.After;
+				TargetTable[EntryKey] = (typeof(AfterValue) == 'table') and CloneRecursive(AfterValue, false, { }) or AfterValue;
+			end
+		end
+	end
+
+	return TargetTable;
+end
+
+local function FindInternal(SourceTable: { [any]: any }, Key: any, Disambiguation: boolean?): (any)
+	if not next(SourceTable) then
+		return nil;
+	end
+
+	if Disambiguation then
+		if (typeof(Key) ~= 'string') then
+			return SourceTable[Key];
+		end
+
+		local Cursor: any = SourceTable;
+
+		for Segment: string in string.gmatch(Key, '[^%.]+') do
+			if (typeof(Cursor) ~= 'table') then
+				return nil;
+			end
+
+			Cursor = LookupSegment(Cursor, Segment);
+
+			if (Cursor == nil) then
+				return nil;
+			end
+		end
+
+		return Cursor;
+	end
+
+	local FoundValue: any, HasMatch: boolean, IsAmbiguous: boolean = FindRecursive(SourceTable, Key, { });
+
+	if IsAmbiguous or not HasMatch then
+		return nil;
+	end
+
+	return FoundValue;
+end
+
+local function ShuffleInternal(SourceTable: { any }, RandomGenerator: any?, InPlace: boolean?): ({ any })
 	local TargetTable: { any } = InPlace and SourceTable or table.clone(SourceTable);
 
 	for Index: number = #TargetTable, 2, -1 do
@@ -725,6 +987,127 @@ function Table.Shuffle(SourceTable: { any }, RandomGenerator: any?, InPlace: boo
 
 	return TargetTable;
 end
+
+function Table.Ensure(SourceTable: { [any]: any }, DotPath: string, DefaultValue: any?): (any)
+	Ensurer.Rules({
+		{ SourceTable, 'table' },
+		{ DotPath, 'string' },
+	});
+
+	return EnsureInternal(SourceTable, DotPath, DefaultValue);
+end
+
+function Table.Delete(SourceTable: { [any]: any }, DotPath: string): (boolean, any)
+	Ensurer.Rules({
+		{ SourceTable, 'table' },
+		{ DotPath, 'string' },
+	});
+
+	return DeleteInternal(SourceTable, DotPath);
+end
+
+function Table.Walk(
+	SourceTable:     { [any]: any },
+	VisitorCallback: ((DotPath: string, EntryKey: any, EntryValue: any, ParentTable: { [any]: any }) -> ())
+): ()
+	Ensurer.Rules({
+		{ SourceTable, 'table' },
+		{ VisitorCallback, 'function' },
+	});
+
+	WalkInternal(SourceTable, VisitorCallback, '', { });
+end
+
+function Table.Map(
+	SourceTable:    { [any]: any },
+	MapperCallback: ((EntryValue: any, EntryKey: any) -> (any))
+): ({ [any]: any })
+	Ensurer.Rules({
+		{ SourceTable, 'table' },
+		{ MapperCallback, 'function' },
+	});
+
+	return MapInternal(SourceTable, MapperCallback);
+end
+
+function Table.Filter(
+	SourceTable:       { [any]: any },
+	PredicateCallback: ((EntryValue: any, EntryKey: any) -> (boolean))
+): ({ [any]: any })
+	Ensurer.Rules({
+		{ SourceTable, 'table' },
+		{ PredicateCallback, 'function' },
+	});
+
+	return FilterInternal(SourceTable, PredicateCallback);
+end
+
+function Table.Difference(BeforeTable: { [any]: any }, AfterTable: { [any]: any }): (TableDifference)
+	Ensurer.Rules({
+		{ BeforeTable, 'table' },
+		{ AfterTable, 'table' },
+	});
+
+	return DifferenceInternal(BeforeTable, AfterTable);
+end
+
+function Table.Patch(TargetTable: { [any]: any }, DifferenceTable: TableDifference): ({ [any]: any })
+	Ensurer.Rules({
+		{ TargetTable, 'table' },
+		{ DifferenceTable, 'table' },
+	});
+
+	return PatchInternal(TargetTable, DifferenceTable);
+end
+
+function Table.Shuffle(SourceTable: { any }, RandomGenerator: any?, InPlace: boolean?): ({ any })
+	Ensurer.Rules({
+		{ SourceTable, 'table' },
+		{ InPlace, 'boolean?' },
+	});
+
+	return ShuffleInternal(SourceTable, RandomGenerator, InPlace);
+end
+
+Table.Raw = table.freeze({
+	Clone = function(SourceTable: { [any]: any }, CloneMetatable: boolean?): ({ [any]: any })
+		return CloneRecursive(SourceTable, (CloneMetatable == true), { });
+	end,
+	Freeze = function(SourceTable: { [any]: any }, DeepFreeze: boolean?, FreezeMetatable: boolean?): ({ [any]: any })
+		return FreezeRecursive(SourceTable, (DeepFreeze ~= false), (FreezeMetatable == true), { });
+	end,
+	Compare = function(SourceTable: { [any]: any }, ComparisonTable: { [any]: any }): (boolean)
+		return CompareRecursive(SourceTable, ComparisonTable, { });
+	end,
+	Count = function(SourceTable: { [any]: any }, IncludeNonIndex: boolean?, CountSubtables: boolean?): (number)
+		return CountRecursive(SourceTable, (IncludeNonIndex ~= false), (CountSubtables == true), { });
+	end,
+	Flatten = function(SourceTable: { [any]: any }, Disambiguate: boolean?, KeepTables: boolean?, SimplifyIndex: boolean?): ({ [any]: any })
+		local InitialPrefix: (boolean | string) = Disambiguate and '' or false;
+
+		return FlattenInto(SourceTable, { }, InitialPrefix, (KeepTables == true), (SimplifyIndex == true), { });
+	end,
+	Expand = function(SourceTable: { [any]: any }, SimplifyIndex: boolean?, ConvertNumericSegments: boolean?): ({ [any]: any })
+		return ExpandRecursive(SourceTable, (SimplifyIndex == true), (ConvertNumericSegments == true));
+	end,
+	Find = FindInternal,
+	Merge = function(TargetTable: { [any]: any }, SourceTable: { [any]: any }, Override: boolean?, DeepMerge: boolean?): ({ [any]: any })
+		return MergeRecursive(TargetTable, SourceTable, (Override == true), (DeepMerge == true), { });
+	end,
+	Modify = function(SourceTable: { [any]: any }, Key: any, NewValue: any, NewKey: any?): ({ [any]: any })
+		return ModifyRecursive(SourceTable, Key, NewValue, NewKey, { });
+	end,
+	Ensure     = EnsureInternal,
+	Delete     = DeleteInternal,
+	Walk       = function(SourceTable: { [any]: any }, VisitorCallback: ((string, any, any, { [any]: any }) -> ())): ()
+		WalkInternal(SourceTable, VisitorCallback, '', { });
+	end,
+	Map        = MapInternal,
+	Filter     = FilterInternal,
+	Difference = DifferenceInternal,
+	Patch      = PatchInternal,
+	Shuffle    = ShuffleInternal,
+});
 
 
 

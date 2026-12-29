@@ -25,6 +25,8 @@ local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
 local Services = Library.Module.Services;
+local Nester = Library.Module.Nester;
+local Registry = Library.Module.Registry;
 local Cacher = Library.Module.Cacher;
 local DebrisGobbler = Library.Module.DebrisGobbler;
 local Mathematics = Library.Module.Mathematics;
@@ -235,6 +237,36 @@ function SoundManager.StopMusic(FadeDuration: number?): ()
 		OutgoingSound:Destroy();
 	end);
 end
+
+
+
+function SoundManager.ActiveMusic(): (Sound?)
+	return ActiveMusicSound;
+end
+
+function SoundManager.BusNames(): ({ BusName })
+	return { 'Master', 'Music', 'Effects', 'Interface' };
+end
+
+Nester.AttachModuleProperties(SoundManager, {
+	CurrentMusic = function(): (Sound?)
+		return ActiveMusicSound;
+	end,
+});
+
+Registry.Register('SoundManager', {
+	Query = function(): ({ CurrentMusic: Sound?, Buses: { BusName } })
+		return {
+			CurrentMusic = ActiveMusicSound,
+			Buses        = SoundManager.BusNames(),
+		};
+	end,
+	Properties = {
+		CurrentMusic = function(): (Sound?)
+			return ActiveMusicSound;
+		end,
+	},
+});
 
 
 

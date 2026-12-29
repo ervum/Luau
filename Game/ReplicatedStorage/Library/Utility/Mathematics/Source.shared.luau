@@ -479,6 +479,61 @@ function Mathematics.CreateSeeded(Seed: number?): (SeededMathematics)
 	return SeededClass.New(Seed);
 end
 
+Mathematics.Raw = table.freeze({
+	Factorial = function(NumberValue: number): (number)
+		local Result: number = 1.0;
+
+		for Factor: number = 2, NumberValue do
+			Result *= Factor;
+		end
+
+		return Result;
+	end,
+	BinomialQuotient = function(Count: number, Index: number): (number)
+		if (Index < 0) or (Index > Count) then
+			return 0.0;
+		end
+
+		local ReducedIndex: number = math.min(Index, (Count - Index));
+		local Result: number = 1.0;
+
+		for Step: number = 1, ReducedIndex do
+			Result = ((Result * ((Count - ReducedIndex) + Step)) / Step);
+		end
+
+		return Result;
+	end,
+	Bezier = function(TimeFrame: number, ControlPoints: { number }): (number)
+		local PointCount: number = #ControlPoints;
+
+		if (PointCount == 0) then
+			return 0.0;
+		elseif (PointCount == 1) then
+			return ControlPoints[1];
+		end
+
+		local WorkingPoints: { number } = table.clone(ControlPoints);
+		local InverseTime: number = (1.0 - TimeFrame);
+
+		for Level: number = 1, (PointCount - 1) do
+			for Index: number = 1, (PointCount - Level) do
+				WorkingPoints[Index] = ((WorkingPoints[Index] * InverseTime) + (WorkingPoints[Index + 1] * TimeFrame));
+			end
+		end
+
+		return WorkingPoints[1];
+	end,
+	RandomFloat = function(Minimum: number?, Maximum: number?): (number)
+		return DefaultGenerator:NextNumber(Minimum or 0.0, Maximum or 1.0);
+	end,
+	RandomInteger = function(Minimum: number, Maximum: number): (number)
+		return DefaultGenerator:NextInteger(Minimum, Maximum);
+	end,
+	Pick = function(Items: { any }): (any)
+		return Items[DefaultGenerator:NextInteger(1, #Items)];
+	end,
+});
+
 
 
 for Suffix: string, Value: number in NumberSuffixes do

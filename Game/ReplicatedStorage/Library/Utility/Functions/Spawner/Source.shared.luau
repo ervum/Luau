@@ -24,17 +24,23 @@ export type BatchOptions = {
 };
 
 export type TaskScopeObject = {
-	Spawn:       ((self: TaskScopeObject, Callback: (( ... any) -> ( ... any)), ... any) -> (any)),
-	Defer:       ((self: TaskScopeObject, Callback: (( ... any) -> ( ... any)), ... any) -> (any)),
-	Delay:       ((self: TaskScopeObject, Seconds: number, Callback: (( ... any) -> ( ... any))?, ... any) -> (any)),
-	WaitFor:     ((self: TaskScopeObject, Predicate: (() -> (any)), TimeoutSeconds: number?, PollInterval: number?) -> (any)),
-	FromEvent:   ((self: TaskScopeObject, EventSignal: any, Predicate: (( ... any) -> (boolean))?, TimeoutSeconds: number?) -> (any)),
-	Retry:       ((self: TaskScopeObject, Callback: (( ... any) -> ( ... any)), Options: RetryOptions?, ... any) -> (any)),
-	Repeat:      ((self: TaskScopeObject, IntervalSeconds: number, Callback: ((number) -> ()), SignalType: string?) -> (any)),
-	Track:       ((self: TaskScopeObject, TargetPromise: any) -> (any)),
-	ActiveCount: ((self: TaskScopeObject) -> (number)),
-	CancelAll:   ((self: TaskScopeObject) -> (TaskScopeObject)),
-	Destroy:     ((self: TaskScopeObject) -> ()),
+	RunningCount:  number,
+	ChildCount:    number,
+	Destroyed:     boolean,
+	Raw:           any,
+	Spawn:         ((self: TaskScopeObject, Callback: (( ... any) -> ( ... any)), ... any) -> (any)),
+	Defer:         ((self: TaskScopeObject, Callback: (( ... any) -> ( ... any)), ... any) -> (any)),
+	Delay:         ((self: TaskScopeObject, Seconds: number, Callback: (( ... any) -> ( ... any))?, ... any) -> (any)),
+	WaitFor:       ((self: TaskScopeObject, Predicate: (() -> (any)), TimeoutSeconds: number?, PollInterval: number?) -> (any)),
+	FromEvent:     ((self: TaskScopeObject, EventSignal: any, Predicate: (( ... any) -> (boolean))?, TimeoutSeconds: number?) -> (any)),
+	Retry:         ((self: TaskScopeObject, Callback: (( ... any) -> ( ... any)), Options: RetryOptions?, ... any) -> (any)),
+	Repeat:        ((self: TaskScopeObject, IntervalSeconds: number, Callback: ((number) -> ()), SignalType: string?) -> (any)),
+	Track:         ((self: TaskScopeObject, TargetPromise: any) -> (any)),
+	CreateChild:   ((self: TaskScopeObject) -> (TaskScopeObject)),
+	GetChildCount: ((self: TaskScopeObject) -> (number)),
+	ActiveCount:   ((self: TaskScopeObject) -> (number)),
+	CancelAll:     ((self: TaskScopeObject) -> (TaskScopeObject)),
+	Destroy:       ((self: TaskScopeObject) -> ()),
 };
 
 
@@ -42,6 +48,7 @@ export type TaskScopeObject = {
 local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
+local Nester = Library.Module.Nester;
 local Promiser = Library.Module.Promiser;
 local Janitor = Library.Module.Janitor;
 local Pulse = Library.Module.Pulse;
@@ -444,17 +451,50 @@ function Spawner.Batch<T>(
 	end);
 end
 
-function Spawner.CreateScope(): (TaskScopeObject)
+local function RunUnchecked(Callback: (( ... any) -> ( ... any)), ...: any): (any)
+	local Arguments = table.pack( ... );
+
+	return Promiser.New(function(Resolve: (( ... any) -> ()), Reject: (( ... any) -> ()), OnCancel: ((() -> ()) -> (boolean))): ()
+		local Cancelled: boolean = false;
+		local WorkerThread: thread = task.spawn(function(): ()
+			local Results = table.pack(pcall(Callback, table.unpack(Arguments, 1, Arguments.n)));
+
+			if Cancelled then return end
+
+			if Results[1] then
+				Resolve(table.unpack(Results, 2, Results.n));
+			else
+				Reject(table.unpack(Results, 2, Results.n));
+			end
+		end);
+
+		OnCancel(function(): ()
+			Cancelled = true;
+
+			if (coroutine.running() ~= WorkerThread) and (coroutine.status(WorkerThread) ~= 'dead') then
+				pcall(task.cancel, WorkerThread);
+			end
+		end);
+	end);
+end
+
+local function CreateScopeWithJanitor(BackingJanitor: any, ParentScope: any?): (TaskScopeObject)
 	local ScopeObject = {
-		_Janitor    = Janitor.New(),
-		_NextKey    = 0,
-		_LiveCount  = 0,
-		_Destroyed  = false,
+		_Janitor     = BackingJanitor,
+		_ParentScope = ParentScope,
+		_ChildScopes = { },
+		_NextKey     = 0,
+		_LiveCount   = 0,
+		_Destroyed   = false,
 	};
 
 	setmetatable(ScopeObject, TaskScopeClass);
 
 	return (ScopeObject :: any) :: TaskScopeObject;
+end
+
+function Spawner.CreateScope(): (TaskScopeObject)
+	return CreateScopeWithJanitor(Janitor.New(), nil);
 end
 
 
@@ -545,12 +585,48 @@ function TaskScopeClass:Repeat(IntervalSeconds: number, Callback: ((number) -> (
 	return Handle;
 end
 
+function TaskScopeClass:CreateChild(): (TaskScopeObject)
+	if self._Destroyed then
+		local DeadChild = CreateScopeWithJanitor(Janitor.New(), nil);
+		DeadChild:Destroy();
+
+		return DeadChild;
+	end
+
+	local ChildJanitor = self._Janitor:CreateChild();
+	local ChildScope = CreateScopeWithJanitor(ChildJanitor, self);
+
+	self._ChildScopes[ChildScope] = true;
+	ChildJanitor:Add(function(): ()
+		(ChildScope :: any)._Destroyed = true;
+		(ChildScope :: any)._LiveCount = 0;
+		self._ChildScopes[ChildScope] = nil;
+	end, true);
+
+	return ChildScope;
+end
+
+function TaskScopeClass:GetChildCount(): (number)
+	local Count: number = 0;
+
+	for _: any in self._ChildScopes do
+		Count += 1;
+	end
+
+	return Count;
+end
+
 function TaskScopeClass:ActiveCount(): (number)
 	return self._LiveCount;
 end
 
 function TaskScopeClass:CancelAll(): (TaskScopeObject)
+	for ChildScope in table.clone(self._ChildScopes) do
+		ChildScope:CancelAll();
+	end
+
 	self._Janitor:Cleanup();
+	table.clear(self._ChildScopes);
 	self._LiveCount = 0;
 
 	return self;
@@ -560,9 +636,65 @@ function TaskScopeClass:Destroy(): ()
 	if self._Destroyed then return end
 
 	self._Destroyed = true;
+
+	if self._ParentScope then
+		self._ParentScope._ChildScopes[self] = nil;
+		self._ParentScope = nil;
+	end
+
+	for ChildScope in table.clone(self._ChildScopes) do
+		ChildScope:Destroy();
+	end
+
+	table.clear(self._ChildScopes);
 	self:CancelAll();
 	self._Janitor:Destroy();
 end
+
+local TaskScopeRaw = { };
+
+function TaskScopeRaw:Spawn(Callback: (( ... any) -> ( ... any)), ...: any): (any)
+	local Target = self._Target or self;
+
+	return Target:Track(RunUnchecked(Callback, ... ));
+end
+
+function TaskScopeRaw:Delay(Seconds: number, Callback: (( ... any) -> ( ... any))?, ...: any): (any)
+	local Target = self._Target or self;
+	local DelayPromise = Promiser.Delay(Seconds);
+
+	if not Callback then
+		return Target:Track(DelayPromise);
+	end
+
+	local Arguments = table.pack( ... );
+
+	return Target:Track(DelayPromise:Then(function(): ( ... any)
+		return Callback(table.unpack(Arguments, 1, Arguments.n));
+	end));
+end
+
+Nester.AttachClassIndex(TaskScopeClass, {
+	RawMethods = TaskScopeRaw,
+	ComputedProperties = {
+		RunningCount = function(Target: any): (number)
+			return Target._LiveCount;
+		end,
+		ChildCount = function(Target: any): (number)
+			return Target:GetChildCount();
+		end,
+		Destroyed = function(Target: any): (boolean)
+			return Target._Destroyed;
+		end,
+	},
+});
+
+Spawner.Raw = table.freeze({
+	Run   = RunUnchecked,
+	Spawn = task.spawn,
+	Defer = task.defer,
+	Delay = task.delay,
+});
 
 
 

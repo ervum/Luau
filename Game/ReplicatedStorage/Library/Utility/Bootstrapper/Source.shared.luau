@@ -47,6 +47,8 @@ local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
 local Services = Library.Module.Services;
+local Nester = Library.Module.Nester;
+local Registry = Library.Module.Registry;
 local Settings = Library.Module.Settings;
 local Signal = Library.Module.Signal;
 local Promiser = Library.Module.Promiser;
@@ -473,7 +475,70 @@ end
 
 
 
+function Bootstrapper.Registered(): ({ { Name: string, Priority: number } })
+	local Ordered = GetSortedModules();
+	local Snapshot: { { Name: string, Priority: number } } = table.create(#Ordered);
+
+	for Index: number, Entry in Ordered do
+		Snapshot[Index] = {
+			Name     = Entry.Name,
+			Priority = Entry.Priority,
+		};
+	end
+
+	return Snapshot;
+end
+
+function Bootstrapper.CloseHooks(): ({ { Name: string, Priority: number, RunInStudio: boolean } })
+	local Snapshot: { { Name: string, Priority: number, RunInStudio: boolean } } = { };
+
+	for _: number, Entry in RegisteredCloseHooks do
+		if not Entry.Disconnected then
+			table.insert(Snapshot, {
+				Name        = Entry.Name,
+				Priority    = Entry.Priority,
+				RunInStudio = Entry.RunInStudio,
+			});
+		end
+	end
+
+	return Snapshot;
+end
+
 Bootstrapper.BootCompleted = BootCompletedSignal;
+
+Nester.AttachModuleProperties(Bootstrapper, {
+	Booted = function(): (boolean)
+		return IsBooted;
+	end,
+	Booting = function(): (boolean)
+		return IsBooting;
+	end,
+	Closing = function(): (boolean)
+		return IsClosing;
+	end,
+	ModuleCount = function(): (number)
+		return #RegisteredModules;
+	end,
+});
+
+Registry.Register('Bootstrapper', {
+	Query = Bootstrapper.Registered,
+	Members = {
+		CloseHooks = Bootstrapper.CloseHooks,
+	},
+	Properties = {
+		Count = function(): (number)
+			return #RegisteredModules;
+		end,
+		Booted = function(): (boolean)
+			return IsBooted;
+		end,
+		Closing = function(): (boolean)
+			return IsClosing;
+		end,
+	},
+});
 
 
 

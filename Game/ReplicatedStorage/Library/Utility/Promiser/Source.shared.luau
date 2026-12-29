@@ -15,6 +15,11 @@ export type SettledResult = {
 };
 
 export type PromiserObject = {
+	Status:      PromiseStatus,
+	Pending:     boolean,
+	Resolved:    boolean,
+	Rejected:    boolean,
+	Cancelled:   boolean,
 	AndThen:     ((self: PromiserObject, OnResolve: (( ... any) -> ( ... any))?, OnReject: (( ... any) -> ( ... any))?) -> (PromiserObject)),
 	Then:        ((self: PromiserObject, OnResolve: (( ... any) -> ( ... any))?, OnReject: (( ... any) -> ( ... any))?) -> (PromiserObject)),
 	Tap:         ((self: PromiserObject, OnResolve: (( ... any) -> ())) -> (PromiserObject)),
@@ -26,6 +31,10 @@ export type PromiserObject = {
 	Expect:      ((self: PromiserObject) -> ( ... any)),
 	Cancel:      ((self: PromiserObject) -> ()),
 	GetStatus:   ((self: PromiserObject) -> (PromiseStatus)),
+	IsPending:   ((self: PromiserObject) -> (boolean)),
+	IsResolved:  ((self: PromiserObject) -> (boolean)),
+	IsRejected:  ((self: PromiserObject) -> (boolean)),
+	IsCancelled: ((self: PromiserObject) -> (boolean)),
 };
 
 
@@ -33,6 +42,7 @@ export type PromiserObject = {
 local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
+local Nester = Library.Module.Nester;
 local Enumerated = Library.Module.Enumerated;
 local Ensurer = Library.Module.Ensurer;
 local Logger = Library.Module.Logger;
@@ -599,6 +609,22 @@ function Promiser:GetStatus(): (PromiseStatus)
 	return self._Status;
 end
 
+function Promiser:IsPending(): (boolean)
+	return (self._Status == PromiseStatus.Started);
+end
+
+function Promiser:IsResolved(): (boolean)
+	return (self._Status == PromiseStatus.Resolved);
+end
+
+function Promiser:IsRejected(): (boolean)
+	return (self._Status == PromiseStatus.Rejected);
+end
+
+function Promiser:IsCancelled(): (boolean)
+	return (self._Status == PromiseStatus.Cancelled);
+end
+
 function Promiser:Cancel(): ()
 	if (self._Status ~= PromiseStatus.Started) then return end
 
@@ -889,6 +915,62 @@ function Promiser:Expect(): ( ... any)
 
 	error(tostring(Results[2] or `Promise ended with status '{tostring(Status)}'.`), 2);
 end
+
+
+
+local function CreateSettledRaw(TargetStatus: PromiseStatus, ...: any): (PromiserObject)
+	local InstanceObject = {
+		_Status          = TargetStatus,
+		_Values          = table.pack( ... ),
+		_Queued          = { } :: { (() -> ()) },
+		_CancelHooks     = { } :: { (() -> ()) },
+		_Thread          = nil :: thread?,
+		_ActiveConsumers = 0,
+		_Unhandled       = false,
+	};
+
+	setmetatable(InstanceObject, Promiser);
+
+	return (InstanceObject :: any) :: PromiserObject;
+end
+
+Promiser.Raw = table.freeze({
+	Resolve = function( ...: any): (PromiserObject)
+		return CreateSettledRaw(PromiseStatus.Resolved, ... );
+	end,
+	Reject = function( ...: any): (PromiserObject)
+		return CreateSettledRaw(PromiseStatus.Rejected, ... );
+	end,
+	Try = function(Callback: (( ... any) -> ( ... any)), ...: any): (PromiserObject)
+		local Results = table.pack(pcall(Callback, ... ));
+
+		if Results[1] then
+			return CreateSettledRaw(PromiseStatus.Resolved, table.unpack(Results, 2, Results.n));
+		end
+
+		return CreateSettledRaw(PromiseStatus.Rejected, Results[2]);
+	end,
+});
+
+Nester.AttachClassIndex(Promiser, {
+	ComputedProperties = {
+		Status = function(Target: any): (PromiseStatus)
+			return Target._Status;
+		end,
+		Pending = function(Target: any): (boolean)
+			return (Target._Status == PromiseStatus.Started);
+		end,
+		Resolved = function(Target: any): (boolean)
+			return (Target._Status == PromiseStatus.Resolved);
+		end,
+		Rejected = function(Target: any): (boolean)
+			return (Target._Status == PromiseStatus.Rejected);
+		end,
+		Cancelled = function(Target: any): (boolean)
+			return (Target._Status == PromiseStatus.Cancelled);
+		end,
+	},
+});
 
 
 

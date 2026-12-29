@@ -271,6 +271,19 @@ function Serializer.DecodeJSON(JSONString: string): (any)
 	return Serializer.Decode(RawDecoded);
 end
 
+Serializer.Raw = table.freeze({
+	Encode = function(Value: any): (any)
+		return EncodeInternal(Value, { });
+	end,
+	Decode = DecodeInternal,
+	EncodeJSON = function(Value: any): (string)
+		return HttpService:JSONEncode(EncodeInternal(Value, { }));
+	end,
+	DecodeJSON = function(JSONString: string): (any)
+		return DecodeInternal(HttpService:JSONDecode(JSONString));
+	end,
+});
+
 
 
 return Serializer;

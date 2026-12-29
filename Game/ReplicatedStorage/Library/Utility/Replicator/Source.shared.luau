@@ -19,6 +19,8 @@ local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
 local Services = Library.Module.Services;
+local Nester = Library.Module.Nester;
+local Registry = Library.Module.Registry;
 local Enumerated = Library.Module.Enumerated;
 local DataConstructor = Library.Module.DataConstructor;
 local Blink = Library.Module.Blink;
@@ -247,6 +249,47 @@ function Replicator.WaitForStore(ChannelName: string, TimeoutSeconds: number?): 
 
 	return ClientStores[ChannelName];
 end
+
+
+
+function Replicator.Channels(): ({ string })
+	local SourceMap = RunService:IsServer() and ServerChannels or ClientStores;
+	local Names: { string } = { };
+
+	for ChannelName: string in SourceMap do
+		table.insert(Names, ChannelName);
+	end
+
+	table.sort(Names);
+
+	return Names;
+end
+
+local function CountChannels(): (number)
+	local SourceMap = RunService:IsServer() and ServerChannels or ClientStores;
+	local Count: number = 0;
+
+	for _: string in SourceMap do
+		Count += 1;
+	end
+
+	return Count;
+end
+
+Nester.AttachModuleProperties(Replicator, {
+	ChannelCount = function(): (number)
+		return CountChannels();
+	end,
+});
+
+Registry.Register('Replicator', {
+	Query = Replicator.Channels,
+	Properties = {
+		Count = function(): (number)
+			return CountChannels();
+		end,
+	},
+});
 
 
 

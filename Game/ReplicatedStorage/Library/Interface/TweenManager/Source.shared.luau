@@ -4,6 +4,8 @@
 
 local TweenManager = { };
 
+local TweenHandleClass = { };
+
 
 
 export type ReferencePoints = {
@@ -14,12 +16,30 @@ export type ReferencePoints = {
 	Middle:      UDim2,
 };
 
+export type TweenHandleObject = {
+	Tween:              Tween,
+	Completed:          boolean,
+	Playing:            boolean,
+	Cancelled:          boolean,
+	PlaybackState:      Enum.PlaybackState,
+	Play:               ((self: TweenHandleObject) -> (TweenHandleObject)),
+	Pause:              ((self: TweenHandleObject) -> (TweenHandleObject)),
+	Cancel:             ((self: TweenHandleObject) -> (TweenHandleObject)),
+	PlayAsynchronously: ((self: TweenHandleObject) -> (any)),
+	IsCompleted:        ((self: TweenHandleObject?) -> (boolean)),
+	IsPlaying:          ((self: TweenHandleObject?) -> (boolean)),
+	IsCancelled:        ((self: TweenHandleObject?) -> (boolean)),
+	GetPlaybackState:   ((self: TweenHandleObject?) -> (Enum.PlaybackState)),
+	Destroy:            ((self: TweenHandleObject) -> ()),
+};
+
 
 
 local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
 local Services = Library.Module.Services;
+local Nester = Library.Module.Nester;
 local Promiser = Library.Module.Promiser;
 local Ensurer = Library.Module.Ensurer;
 
@@ -75,6 +95,112 @@ function TweenManager.NewTweenInformation(
 		Reverses or false,
 		DelayTime or 0.0
 	);
+end
+
+function TweenHandleClass:Play(): (TweenHandleObject)
+	self._Tween:Play();
+
+	return self;
+end
+
+function TweenHandleClass:Pause(): (TweenHandleObject)
+	self._Tween:Pause();
+
+	return self;
+end
+
+function TweenHandleClass:Cancel(): (TweenHandleObject)
+	self._Tween:Cancel();
+
+	return self;
+end
+
+function TweenHandleClass:PlayAsynchronously(): (any)
+	local ActiveTween: Tween = self._Tween;
+	ActiveTween:Play();
+
+	return Promiser.New(function(Resolve: ((Enum.PlaybackState) -> ()), _Reject: any, OnCancel: ((() -> ()) -> (boolean))): ()
+		local Connection: RBXScriptConnection?;
+
+		OnCancel(function(): ()
+			if Connection and Connection.Connected then
+				Connection:Disconnect();
+			end
+
+			ActiveTween:Cancel();
+		end);
+
+		Connection = ActiveTween.Completed:Once(function(PlaybackState: Enum.PlaybackState): ()
+			Resolve(PlaybackState);
+		end);
+	end);
+end
+
+function TweenHandleClass:Destroy(): ()
+	self._Tween:Cancel();
+	self._Tween:Destroy();
+end
+
+Nester.AttachClassIndex(TweenHandleClass, {
+	ComputedProperties = {
+		Tween = function(Target: any): (Tween)
+			return Target._Tween;
+		end,
+		Completed = function(Target: any): (boolean)
+			return (Target._Tween.PlaybackState == Enum.PlaybackState.Completed);
+		end,
+		Playing = function(Target: any): (boolean)
+			return (Target._Tween.PlaybackState == Enum.PlaybackState.Playing);
+		end,
+		Cancelled = function(Target: any): (boolean)
+			return (Target._Tween.PlaybackState == Enum.PlaybackState.Cancelled);
+		end,
+		PlaybackState = function(Target: any): (Enum.PlaybackState)
+			return Target._Tween.PlaybackState;
+		end,
+	},
+});
+
+function TweenManager.Create(
+	TargetInstance:  Instance,
+	GoalProperties:  { [string]: any },
+	Duration:        number?,
+	EasingStyle:     Enum.EasingStyle?,
+	EasingDirection: Enum.EasingDirection?
+): (TweenHandleObject)
+	Ensurer.Rules({
+		{ TargetInstance, 'Instance' },
+		{ GoalProperties, 'table' },
+		{ Duration, 'number?' },
+	});
+
+	local CreatedTween: Tween = TweenService:Create(
+		TargetInstance,
+		TweenManager.NewTweenInformation(Duration, EasingStyle, EasingDirection),
+		GoalProperties
+	);
+
+	local HandleObject: { [string]: any } = {
+		_Tween = CreatedTween,
+	};
+
+	---> Bound zero-argument getters support both Handle:IsCompleted() and Handle.IsCompleted().
+	HandleObject.IsCompleted = function(): (boolean)
+		return (CreatedTween.PlaybackState == Enum.PlaybackState.Completed);
+	end;
+	HandleObject.IsPlaying = function(): (boolean)
+		return (CreatedTween.PlaybackState == Enum.PlaybackState.Playing);
+	end;
+	HandleObject.IsCancelled = function(): (boolean)
+		return (CreatedTween.PlaybackState == Enum.PlaybackState.Cancelled);
+	end;
+	HandleObject.GetPlaybackState = function(): (Enum.PlaybackState)
+		return CreatedTween.PlaybackState;
+	end;
+
+	setmetatable(HandleObject, TweenHandleClass);
+
+	return (HandleObject :: any) :: TweenHandleObject;
 end
 
 function TweenManager.Play(
@@ -305,6 +431,55 @@ function TweenManager.RotateAsynchronously(TargetObject: GuiObject, Addition: nu
 		Resolve(Completed);
 	end);
 end
+
+
+
+TweenManager.Raw = table.freeze({
+	Play = function(
+		TargetInstance:  Instance,
+		GoalProperties:  { [string]: any },
+		Duration:        number?,
+		EasingStyle:     Enum.EasingStyle?,
+		EasingDirection: Enum.EasingDirection?
+	): (Tween)
+		local CreatedTween = TweenService:Create(
+			TargetInstance,
+			TweenManager.NewTweenInformation(Duration, EasingStyle, EasingDirection),
+			GoalProperties
+		);
+
+		CreatedTween:Play();
+
+		return CreatedTween;
+	end,
+
+	Resize = function(TargetObject: GuiObject, Amplification: number?, Duration: number?): (Tween)
+		local ResolvedDuration: number = Duration or 0.2;
+		local ResolvedScale: number = Amplification or 1.0;
+
+		if not OriginalSizeMap[TargetObject] then
+			OriginalSizeMap[TargetObject] = TargetObject.Size;
+		end
+
+		local BaseSize: UDim2 = OriginalSizeMap[TargetObject];
+		local TargetSize: UDim2 = UDim2.new(
+			(BaseSize.X.Scale * ResolvedScale),
+			math.round(BaseSize.X.Offset * ResolvedScale),
+			(BaseSize.Y.Scale * ResolvedScale),
+			math.round(BaseSize.Y.Offset * ResolvedScale)
+		);
+
+		local ResizeTween = TweenService:Create(
+			TargetObject,
+			TweenManager.NewTweenInformation(ResolvedDuration),
+			{ Size = TargetSize }
+		);
+		ActiveSizeTweens[TargetObject] = ResizeTween;
+		ResizeTween:Play();
+
+		return ResizeTween;
+	end,
+});
 
 
 

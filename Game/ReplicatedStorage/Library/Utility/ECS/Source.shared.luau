@@ -14,6 +14,10 @@ export type SystemDefinition = {
 };
 
 export type WorldObject = {
+	EntityCount:    number,
+	SystemCount:    number,
+	Destroyed:      boolean,
+	Raw:            any,
 	Spawn:          ((self: WorldObject, InitialComponents: { [string]: any }?) -> (number)),
 	Despawn:        ((self: WorldObject, Entity: number) -> ()),
 	IsAlive:        ((self: WorldObject, Entity: number) -> (boolean)),
@@ -24,6 +28,8 @@ export type WorldObject = {
 	Query:          ((self: WorldObject, ComponentNames: { string }) -> (() -> (number?, ... any))),
 	OnAdded:        ((self: WorldObject, ComponentName: string, Callback: ((Entity: number, Value: any) -> ())) -> (any)),
 	OnRemoved:      ((self: WorldObject, ComponentName: string, Callback: ((Entity: number, OldValue: any) -> ())) -> (any)),
+	GetEntityCount: ((self: WorldObject) -> (number)),
+	GetSystemNames: ((self: WorldObject) -> ({ string })),
 	RegisterSystem: ((self: WorldObject, Definition: SystemDefinition) -> (WorldObject)),
 	Step:           ((self: WorldObject, DeltaTime: number) -> ()),
 	Start:          ((self: WorldObject, SignalType: string?) -> (WorldObject)),
@@ -36,6 +42,7 @@ export type WorldObject = {
 local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
+local Nester = Library.Module.Nester;
 local Signal = Library.Module.Signal;
 local Janitor = Library.Module.Janitor;
 local Pulse = Library.Module.Pulse;
@@ -46,17 +53,18 @@ local Ensurer = Library.Module.Ensurer;
 
 function ECS.New(): (WorldObject)
 	local InstanceObject = {
-		_NextEntity      = 0,
-		_Alive           = { } :: { [number]: boolean },
-		_Stores          = { } :: { [string]: { [number]: any } },
-		_StoreCounts     = { } :: { [string]: number },
+		_NextEntity       = 0,
+		_EntityCount      = 0,
+		_Alive            = { } :: { [number]: boolean },
+		_Stores           = { } :: { [string]: { [number]: any } },
+		_StoreCounts      = { } :: { [string]: number },
 		_EntityComponents = { } :: { [number]: { [string]: boolean } },
-		_AddedSignals    = { } :: { [string]: any },
-		_RemovedSignals  = { } :: { [string]: any },
-		_Systems         = { } :: { SystemDefinition },
-		_SystemsDirty    = false,
-		_Janitor         = Janitor.New(),
-		_Destroyed       = false,
+		_AddedSignals     = { } :: { [string]: any },
+		_RemovedSignals   = { } :: { [string]: any },
+		_Systems          = { } :: { SystemDefinition },
+		_SystemsDirty     = false,
+		_Janitor          = Janitor.New(),
+		_Destroyed        = false,
 	};
 
 	setmetatable(InstanceObject, ECS);
@@ -71,6 +79,7 @@ function ECS:Spawn(InitialComponents: { [string]: any }?): (number)
 	local Entity: number = self._NextEntity;
 
 	self._Alive[Entity] = true;
+	self._EntityCount += 1;
 	self._EntityComponents[Entity] = { };
 
 	if InitialComponents then
@@ -98,6 +107,7 @@ function ECS:Despawn(Entity: number): ()
 	end
 
 	self._Alive[Entity] = nil;
+	self._EntityCount = math.max(0, (self._EntityCount - 1));
 	self._EntityComponents[Entity] = nil;
 end
 
@@ -314,18 +324,119 @@ function ECS:Stop(): (WorldObject)
 	return (self :: any) :: WorldObject;
 end
 
+function ECS:GetEntityCount(): (number)
+	return self._EntityCount;
+end
+
+function ECS:GetSystemNames(): ({ string })
+	local Names: { string } = table.create(#self._Systems);
+
+	for Index: number, System in self._Systems do
+		Names[Index] = System.Name;
+	end
+
+	return Names;
+end
+
 function ECS:Destroy(): ()
 	if self._Destroyed then return end
 
 	self._Destroyed = true;
 	self:Stop();
 	self._Janitor:Destroy();
+	self._EntityCount = 0;
 	table.clear(self._Alive);
 	table.clear(self._Stores);
 	table.clear(self._StoreCounts);
 	table.clear(self._EntityComponents);
 	table.clear(self._Systems);
 end
+
+local ECSRaw = { };
+
+function ECSRaw:Set(Entity: number, ComponentName: string, Value: any): ()
+	local Target = self._Target or self;
+	local Store = Target._Stores[ComponentName];
+
+	if not Store then
+		Store = { };
+		Target._Stores[ComponentName] = Store;
+		Target._StoreCounts[ComponentName] = 0;
+	end
+
+	if (Value == nil) then
+		if (Store[Entity] ~= nil) then
+			Store[Entity] = nil;
+			Target._StoreCounts[ComponentName] = math.max(0, (Target._StoreCounts[ComponentName] - 1));
+
+			if Target._EntityComponents[Entity] then
+				Target._EntityComponents[Entity][ComponentName] = nil;
+			end
+		end
+
+		return;
+	end
+
+	local IsNew: boolean = (Store[Entity] == nil);
+	Store[Entity] = Value;
+
+	if IsNew then
+		Target._StoreCounts[ComponentName] += 1;
+		Target._EntityComponents[Entity][ComponentName] = true;
+	end
+end
+
+function ECSRaw:Get(Entity: number, ComponentName: string): (any)
+	local Target = self._Target or self;
+	local Store = Target._Stores[ComponentName];
+
+	return Store and Store[Entity] or nil;
+end
+
+function ECSRaw:Remove(Entity: number, ComponentName: string): ()
+	local Target = self._Target or self;
+	local Store = Target._Stores[ComponentName];
+
+	if not Store or (Store[Entity] == nil) then return end
+
+	Store[Entity] = nil;
+	Target._StoreCounts[ComponentName] = math.max(0, (Target._StoreCounts[ComponentName] - 1));
+
+	if Target._EntityComponents[Entity] then
+		Target._EntityComponents[Entity][ComponentName] = nil;
+	end
+end
+
+function ECSRaw:Step(DeltaTime: number): ()
+	local Target = self._Target or self;
+
+	if Target._SystemsDirty then
+		Target._SystemsDirty = false;
+
+		table.sort(Target._Systems, function(Left: SystemDefinition, Right: SystemDefinition): (boolean)
+			return ((Left.Priority or 0) > (Right.Priority or 0));
+		end);
+	end
+
+	for _: number, System in Target._Systems do
+		System.Update(Target, DeltaTime);
+	end
+end
+
+Nester.AttachClassIndex(ECS, {
+	RawMethods = ECSRaw,
+	ComputedProperties = {
+		EntityCount = function(Target: any): (number)
+			return Target._EntityCount;
+		end,
+		SystemCount = function(Target: any): (number)
+			return #Target._Systems;
+		end,
+		Destroyed = function(Target: any): (boolean)
+			return Target._Destroyed;
+		end,
+	},
+});
 
 
 

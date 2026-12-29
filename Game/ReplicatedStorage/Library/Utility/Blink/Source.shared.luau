@@ -39,6 +39,7 @@ export type FunctionEndpointConfiguration = {
 
 export type EndpointObject = {
 	Name:           string,
+	Raw:            any,
 	FireServer:     ((self: EndpointObject, ... any) -> ()),
 	FireClient:     ((self: EndpointObject, TargetPlayer: Player, ... any) -> ()),
 	FireAllClients: ((self: EndpointObject, ... any) -> ()),
@@ -64,6 +65,8 @@ local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
 local Services = Library.Module.Services;
+local Nester = Library.Module.Nester;
+local Registry = Library.Module.Registry;
 local Enumerated = Library.Module.Enumerated;
 local Cacher = Library.Module.Cacher;
 local Debouncer = Library.Module.Debouncer;
@@ -814,6 +817,99 @@ function Network.Dispatch(
 
 	error(`[Blink] Unsupported communication instance class <{ResolvedObject.ClassName}>.`);
 end
+
+
+
+local EndpointRaw = { };
+
+function EndpointRaw:FireServer( ...: any): ()
+	local Target = self._Target or self;
+
+	Target._Remote:FireServer( ... );
+end
+
+function EndpointRaw:FireClient(TargetPlayer: Player, ...: any): ()
+	local Target = self._Target or self;
+
+	Target._Remote:FireClient(TargetPlayer, ... );
+end
+
+function EndpointRaw:FireAllClients( ...: any): ()
+	local Target = self._Target or self;
+
+	Target._Remote:FireAllClients( ... );
+end
+
+Nester.AttachClassIndex(EndpointClass, {
+	RawMethods = EndpointRaw,
+});
+
+function Network.Endpoints(): ({ string })
+	local Names: { string } = { };
+
+	for EndpointName: string in Endpoints do
+		table.insert(Names, EndpointName);
+	end
+
+	table.sort(Names);
+
+	return Names;
+end
+
+function Network.FunctionEndpoints(): ({ string })
+	local Names: { string } = { };
+
+	for EndpointName: string in FunctionEndpoints do
+		table.insert(Names, EndpointName);
+	end
+
+	table.sort(Names);
+
+	return Names;
+end
+
+local function CountEndpoints(): (number)
+	local Total: number = 0;
+
+	for _: string in Endpoints do
+		Total += 1;
+	end
+
+	for _: string in FunctionEndpoints do
+		Total += 1;
+	end
+
+	return Total;
+end
+
+Nester.AttachModuleProperties(Network, {
+	EndpointCount = function(): (number)
+		return CountEndpoints();
+	end,
+	MiddlewareCount = function(): (number)
+		return #GlobalMiddlewares;
+	end,
+});
+
+Registry.Register('Blink', {
+	Query = function(): ({ Endpoints: { string }, FunctionEndpoints: { string } })
+		return {
+			Endpoints         = Network.Endpoints(),
+			FunctionEndpoints = Network.FunctionEndpoints(),
+		};
+	end,
+	Properties = {
+		Count = function(): (number)
+			return CountEndpoints();
+		end,
+		EndpointCount = function(): (number)
+			return CountEndpoints();
+		end,
+		MiddlewareCount = function(): (number)
+			return #GlobalMiddlewares;
+		end,
+	},
+});
 
 
 

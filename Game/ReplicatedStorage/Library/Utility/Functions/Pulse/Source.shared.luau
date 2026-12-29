@@ -30,6 +30,8 @@ export type PulseOptions = {
 };
 
 export type PulseHandle = {
+	Running:    boolean,
+	Elapsed:    number,
 	Stop:       ((self: PulseHandle) -> ()),
 	Await:      ((self: PulseHandle) -> (number, boolean, boolean, { any }?, { any }?)),
 	ToPromise:  ((self: PulseHandle) -> (any)),
@@ -46,6 +48,7 @@ local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
 local Services = Library.Module.Services;
+local Nester = Library.Module.Nester;
 local Enumerated = Library.Module.Enumerated;
 local Promiser = Library.Module.Promiser;
 local Blunderer = Library.Module.Blunderer;
@@ -364,6 +367,21 @@ end
 function Pulse.Start(Options: PulseOptions): (PulseHandle)
 	return Blunderer.Run(CreatePulse, { Options });
 end
+
+Nester.AttachClassIndex(PulseHandleClass, {
+	ComputedProperties = {
+		Running = function(Target: any): (boolean)
+			return Target._IsActive();
+		end,
+		Elapsed = function(Target: any): (number)
+			return (os.clock() - Target._GetStartTime());
+		end,
+	},
+});
+
+Pulse.Raw = table.freeze({
+	Start = CreatePulse,
+});
 
 
 

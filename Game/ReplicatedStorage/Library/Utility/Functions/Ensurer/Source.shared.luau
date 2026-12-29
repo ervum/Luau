@@ -12,13 +12,34 @@ export type AssertionRule = {
 
 
 
+local ReplicatedStorage = game:GetService('ReplicatedStorage');
+local Library = require(ReplicatedStorage.Library);
+
+local Nester = Library.Module.Nester;
+local Registry = Library.Module.Registry;
+
+local AssertCheckCount: number = 0;
+local AssertFailureCount: number = 0;
+local RulesCheckCount: number = 0;
+local RulesFailureCount: number = 0;
+
+
+
 local function MatchesType(Value: any, ExpectedType: string): (boolean)
 	if (string.sub(ExpectedType, -1) == '?') then
 		if (Value == nil) then
 			return true;
 		end
 
-		return (typeof(Value) == string.sub(ExpectedType, 1, -2));
+		ExpectedType = string.sub(ExpectedType, 1, -2);
+	end
+
+	if (ExpectedType == 'callable') then
+		return Nester.IsCallable(Value);
+	end
+
+	if (ExpectedType == 'function') then
+		return (typeof(Value) == 'function') or Nester.Is(Value);
 	end
 
 	return (typeof(Value) == ExpectedType);
@@ -80,21 +101,73 @@ end
 
 
 
-function Ensurer.Assert(Condition: any, FailureMessage: string?): ()
-	if not Condition then
-		error(`[Ensurer] {FailureMessage or 'Assertion failed.'}`, 2);
-	end
+local function AssertRaw(Condition: any, FailureMessage: string?): ()
+	assert(Condition, FailureMessage or 'Assertion failed.');
 end
 
-function Ensurer.Rules(Rules: { AssertionRule }): ()
+local function RulesRaw(Rules: { AssertionRule }): ()
 	for _: number, Rule in Rules do
 		local Passed: boolean, FailureMessage: string = EvaluateRule(Rule[1], Rule[2], Rule[3], Rule[4]);
 
 		if not Passed then
-			error(`[Ensurer] {FailureMessage}`, 2);
+			error(FailureMessage, 2);
 		end
 	end
 end
+
+Ensurer.Assert = Nester.Wrap(
+	function(Condition: any, FailureMessage: string?): ()
+		AssertCheckCount += 1;
+
+		if not Condition then
+			AssertFailureCount += 1;
+			error(`[Ensurer] {FailureMessage or 'Assertion failed.'}`, 2);
+		end
+	end,
+	{
+		ResetCounters = function(): ()
+			AssertCheckCount = 0;
+			AssertFailureCount = 0;
+		end,
+	},
+	{
+		CheckCount = function(): (number)
+			return AssertCheckCount;
+		end,
+		FailureCount = function(): (number)
+			return AssertFailureCount;
+		end,
+	}
+);
+
+Ensurer.Rules = Nester.Wrap(
+	function(Rules: { AssertionRule }): ()
+		RulesCheckCount += 1;
+
+		for _: number, Rule in Rules do
+			local Passed: boolean, FailureMessage: string = EvaluateRule(Rule[1], Rule[2], Rule[3], Rule[4]);
+
+			if not Passed then
+				RulesFailureCount += 1;
+				error(`[Ensurer] {FailureMessage}`, 2);
+			end
+		end
+	end,
+	{
+		ResetCounters = function(): ()
+			RulesCheckCount = 0;
+			RulesFailureCount = 0;
+		end,
+	},
+	{
+		CheckCount = function(): (number)
+			return RulesCheckCount;
+		end,
+		FailureCount = function(): (number)
+			return RulesFailureCount;
+		end,
+	}
+);
 
 function Ensurer.Guard(
 	RulesFactory: (( ... any) -> ({ AssertionRule })),
@@ -112,6 +185,11 @@ function Ensurer.Guard(
 	end :: (( ... any) -> ( ... any));
 end
 
+Ensurer.Raw = table.freeze({
+	Assert = AssertRaw,
+	Rules  = RulesRaw,
+});
+
 
 
 setmetatable(Ensurer, {
@@ -122,6 +200,46 @@ setmetatable(Ensurer, {
 			Ensurer.Assert(FirstArgument, SecondArgument);
 		end
 	end,
+});
+
+Nester.AttachModuleProperties(Ensurer, {
+	TotalChecks = function(): (number)
+		return (AssertCheckCount + RulesCheckCount);
+	end,
+	TotalFailures = function(): (number)
+		return (AssertFailureCount + RulesFailureCount);
+	end,
+});
+
+
+
+Registry.Register('Ensurer', {
+	Query = function(): ({ [string]: number })
+		return {
+			AssertChecks   = AssertCheckCount,
+			AssertFailures = AssertFailureCount,
+			RulesChecks    = RulesCheckCount,
+			RulesFailures  = RulesFailureCount,
+			TotalChecks    = (AssertCheckCount + RulesCheckCount),
+			TotalFailures  = (AssertFailureCount + RulesFailureCount),
+		};
+	end,
+	Members = {
+		ResetCounters = function(): ()
+			AssertCheckCount = 0;
+			AssertFailureCount = 0;
+			RulesCheckCount = 0;
+			RulesFailureCount = 0;
+		end,
+	},
+	Properties = {
+		TotalChecks = function(): (number)
+			return (AssertCheckCount + RulesCheckCount);
+		end,
+		TotalFailures = function(): (number)
+			return (AssertFailureCount + RulesFailureCount);
+		end,
+	},
 });
 
 

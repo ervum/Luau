@@ -11,8 +11,12 @@ export type DataChangedCallback = ((NewValue: any, OldValue: any) -> ());
 
 export type DataConstructorObject = {
 	Changed:        any,
+	Keys:           { string },
+	Destroyed:      boolean,
+	Raw:            any,
 	Get:            ((self: DataConstructorObject, DotPath: string?) -> (any)),
 	Set:            ((self: DataConstructorObject, DotPath: string, NewValue: any) -> (boolean)),
+	GetKeys:        ((self: DataConstructorObject) -> ({ string })),
 	Increment:      ((self: DataConstructorObject, DotPath: string, Delta: number) -> (number)),
 	BatchUpdate:    ((self: DataConstructorObject, Updates: { [string]: any }) -> ()),
 	Reset:          ((self: DataConstructorObject, DotPath: string?) -> ()),
@@ -30,6 +34,7 @@ export type DataConstructorObject = {
 local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
+local Nester = Library.Module.Nester;
 local Enumerated = Library.Module.Enumerated;
 local Signal = Library.Module.Signal;
 local Janitor = Library.Module.Janitor;
@@ -278,6 +283,18 @@ function DataConstructor:OnChanged(DotPath: string, Callback: DataChangedCallbac
 	return PathSignal:Connect(Callback);
 end
 
+function DataConstructor:GetKeys(): ({ string })
+	local Keys: { string } = { };
+
+	for EntryKey: any in self._Data do
+		table.insert(Keys, tostring(EntryKey));
+	end
+
+	table.sort(Keys);
+
+	return Keys;
+end
+
 function DataConstructor:Destroy(): ()
 	if self._Destroyed then return end
 
@@ -285,6 +302,42 @@ function DataConstructor:Destroy(): ()
 	self._Janitor:Destroy();
 	table.clear(self._PathSignals);
 end
+
+local DataConstructorRaw = { };
+
+function DataConstructorRaw:Get(DotPath: string?): (any)
+	local Target = self._Target or self;
+
+	if not DotPath or (DotPath == '') then
+		return Target._Data;
+	end
+
+	return Table.Raw.Find(Target._Data, DotPath, true);
+end
+
+function DataConstructorRaw:Set(DotPath: string, NewValue: any): ()
+	local Target = self._Target or self;
+
+	SetNestedValue(Target._Data, DotPath, NewValue);
+end
+
+function DataConstructorRaw:Snapshot(): ({ [string]: any })
+	local Target = self._Target or self;
+
+	return Target._Data;
+end
+
+Nester.AttachClassIndex(DataConstructor, {
+	RawMethods = DataConstructorRaw,
+	ComputedProperties = {
+		Keys = function(Target: any): ({ string })
+			return Target:GetKeys();
+		end,
+		Destroyed = function(Target: any): (boolean)
+			return Target._Destroyed;
+		end,
+	},
+});
 
 
 

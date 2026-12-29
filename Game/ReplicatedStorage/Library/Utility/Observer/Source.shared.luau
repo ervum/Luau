@@ -15,11 +15,15 @@ local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
 local Services = Library.Module.Services;
+local Nester = Library.Module.Nester;
+local Registry = Library.Module.Registry;
 local Blunderer = Library.Module.Blunderer;
 local Ensurer = Library.Module.Ensurer;
 
 local CollectionService = Services.CollectionService;
 local Players = Services.Players;
+
+local ActiveObserverCount: number = 0;
 
 
 
@@ -27,6 +31,20 @@ local function InvokeCleanup(Cleanup: CleanupFunction?): ()
 	if (typeof(Cleanup) == 'function') then
 		Blunderer.Try(Cleanup);
 	end
+end
+
+local function TrackActiveObserver(DisconnectCallback: DisconnectFunction): (DisconnectFunction)
+	ActiveObserverCount += 1;
+
+	local Released: boolean = false;
+
+	return function(): ()
+		if Released then return end
+
+		Released = true;
+		ActiveObserverCount = math.max(0, (ActiveObserverCount - 1));
+		DisconnectCallback();
+	end :: DisconnectFunction;
 end
 
 
@@ -122,7 +140,7 @@ function Observer.ObserveTag(
 		TrackInstance(TaggedInstance);
 	end
 
-	return function(): ()
+	return TrackActiveObserver(function(): ()
 		if Disconnected then return end
 
 		Disconnected = true;
@@ -137,7 +155,7 @@ function Observer.ObserveTag(
 		for TargetInstance: Instance in table.clone(Cleanups) do
 			CleanupInstance(TargetInstance);
 		end
-	end :: DisconnectFunction;
+	end :: DisconnectFunction);
 end
 
 function Observer.ObservePlayer(
@@ -186,7 +204,7 @@ function Observer.ObservePlayer(
 		HandlePlayerAdded(ActivePlayer);
 	end
 
-	return function(): ()
+	return TrackActiveObserver(function(): ()
 		if Disconnected then return end
 
 		Disconnected = true;
@@ -196,7 +214,7 @@ function Observer.ObservePlayer(
 		for TargetPlayer: Player in table.clone(Cleanups) do
 			HandlePlayerRemoving(TargetPlayer);
 		end
-	end :: DisconnectFunction;
+	end :: DisconnectFunction);
 end
 
 function Observer.ObserveCharacter(
@@ -300,14 +318,14 @@ function Observer.ObserveAttribute(
 	local ChangedConnection = TargetInstance:GetAttributeChangedSignal(AttributeName):Connect(Dispatch);
 	task.spawn(Dispatch);
 
-	return function(): ()
+	return TrackActiveObserver(function(): ()
 		if Disconnected then return end
 
 		Disconnected = true;
 		ChangedConnection:Disconnect();
 		InvokeCleanup(ActiveCleanup);
 		ActiveCleanup = nil;
-	end :: DisconnectFunction;
+	end :: DisconnectFunction);
 end
 
 function Observer.ObserveProperty(
@@ -349,14 +367,14 @@ function Observer.ObserveProperty(
 	local ChangedConnection = TargetInstance:GetPropertyChangedSignal(PropertyName):Connect(Dispatch);
 	task.spawn(Dispatch);
 
-	return function(): ()
+	return TrackActiveObserver(function(): ()
 		if Disconnected then return end
 
 		Disconnected = true;
 		ChangedConnection:Disconnect();
 		InvokeCleanup(ActiveCleanup);
 		ActiveCleanup = nil;
-	end :: DisconnectFunction;
+	end :: DisconnectFunction);
 end
 
 function Observer.ObserveChildren(
@@ -410,7 +428,7 @@ function Observer.ObserveChildren(
 		HandleAdded(ExistingChild);
 	end
 
-	return function(): ()
+	return TrackActiveObserver(function(): ()
 		if Disconnected then return end
 
 		Disconnected = true;
@@ -420,8 +438,34 @@ function Observer.ObserveChildren(
 		for Child: Instance in table.clone(Cleanups) do
 			HandleRemoved(Child);
 		end
-	end :: DisconnectFunction;
+	end :: DisconnectFunction);
 end
+
+function Observer.GetActiveCount(): (number)
+	return ActiveObserverCount;
+end
+
+Nester.AttachModuleProperties(Observer, {
+	ActiveCount = function(): (number)
+		return ActiveObserverCount;
+	end,
+});
+
+Registry.Register('Observer', {
+	Query = function(): ({ ActiveCount: number })
+		return {
+			ActiveCount = ActiveObserverCount,
+		};
+	end,
+	Properties = {
+		Count = function(): (number)
+			return ActiveObserverCount;
+		end,
+		ActiveCount = function(): (number)
+			return ActiveObserverCount;
+		end,
+	},
+});
 
 
 

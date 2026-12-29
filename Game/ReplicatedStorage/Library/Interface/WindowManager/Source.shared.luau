@@ -34,6 +34,10 @@ export type WindowHandle = {
 	Frame:                GuiObject,
 	Defaults:             WindowDefaults,
 	OpenedChanged:        any,
+	Opened:               boolean,
+	Minimized:            boolean,
+	Dragging:             boolean,
+	Peeking:              boolean,
 	Open:                 ((self: WindowHandle, FromProximity: boolean?) -> (WindowHandle)),
 	Close:                ((self: WindowHandle, FromProximity: boolean?) -> (WindowHandle)),
 	SetMinimized:         ((self: WindowHandle, IsMinimized: boolean) -> (WindowHandle)),
@@ -48,6 +52,7 @@ export type WindowManagerObject = {
 	GetViewportSize:  ((self: WindowManagerObject) -> (Vector2)),
 	RegisterWindow:   ((self: WindowManagerObject, WindowFrame: GuiObject, Configuration: WindowConfiguration?) -> (WindowHandle)),
 	GetWindow:        ((self: WindowManagerObject, WindowName: string) -> (WindowHandle?)),
+	GetWindows:       ((self: WindowManagerObject) -> ({ [string]: WindowHandle })),
 	Open:             ((self: WindowManagerObject, WindowName: string) -> ()),
 	Close:            ((self: WindowManagerObject, WindowName: string) -> ()),
 	SetProximityPeek: ((self: WindowManagerObject, WindowName: string, IsPeeking: boolean) -> ()),
@@ -66,6 +71,7 @@ local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
 local Services = Library.Module.Services;
+local Nester = Library.Module.Nester;
 local Janitor = Library.Module.Janitor;
 local Signal = Library.Module.Signal;
 local Pulse = Library.Module.Pulse;
@@ -1133,6 +1139,10 @@ function WindowManager:BindButton(
 	ButtonJanitor:Add(Button.Activated:Connect(TriggerAction), 'Disconnect');
 end
 
+function WindowManager:GetWindows(): ({ [string]: WindowHandle })
+	return table.clone(self._Windows);
+end
+
 function WindowManager:Destroy(): ()
 	if self._Destroyed then return end
 
@@ -1140,6 +1150,23 @@ function WindowManager:Destroy(): ()
 	self._Janitor:Destroy();
 	table.clear(self._Windows);
 end
+
+Nester.AttachClassIndex(WindowClass, {
+	ComputedProperties = {
+		Opened = function(Target: any): (boolean)
+			return (Target._Opened == true);
+		end,
+		Minimized = function(Target: any): (boolean)
+			return (Target._Minimized == true);
+		end,
+		Dragging = function(Target: any): (boolean)
+			return (Target._IsDragging == true);
+		end,
+		Peeking = function(Target: any): (boolean)
+			return (Target._IsPeeking == true);
+		end,
+	},
+});
 
 
 

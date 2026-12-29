@@ -16,16 +16,22 @@ export type StateDefinition<ContextType> = {
 };
 
 export type StateMachineObject<ContextType> = {
-	StateChanged:  any,
-	Context:       ContextType,
-	GetState:      ((self: StateMachineObject<ContextType>) -> (string?)),
-	IsInState:     ((self: StateMachineObject<ContextType>, StateName: string) -> (boolean)),
-	CanTransition: ((self: StateMachineObject<ContextType>, TargetState: string, Payload: any?) -> (boolean)),
-	Transition:    ((self: StateMachineObject<ContextType>, TargetState: string, Payload: any?) -> (boolean)),
-	Update:        ((self: StateMachineObject<ContextType>, DeltaTime: number) -> ()),
-	StartUpdating: ((self: StateMachineObject<ContextType>, SignalType: string?, IntervalSeconds: number?) -> (StateMachineObject<ContextType>)),
-	StopUpdating:  ((self: StateMachineObject<ContextType>) -> (StateMachineObject<ContextType>)),
-	Destroy:       ((self: StateMachineObject<ContextType>) -> ()),
+	StateChanged:    any,
+	Context:         ContextType,
+	CurrentState:    string?,
+	StateNames:      { string },
+	IsTransitioning: boolean,
+	Destroyed:       boolean,
+	Raw:             any,
+	GetState:        ((self: StateMachineObject<ContextType>) -> (string?)),
+	GetStateNames:   ((self: StateMachineObject<ContextType>) -> ({ string })),
+	IsInState:       ((self: StateMachineObject<ContextType>, StateName: string) -> (boolean)),
+	CanTransition:   ((self: StateMachineObject<ContextType>, TargetState: string, Payload: any?) -> (boolean)),
+	Transition:      ((self: StateMachineObject<ContextType>, TargetState: string, Payload: any?) -> (boolean)),
+	Update:          ((self: StateMachineObject<ContextType>, DeltaTime: number) -> ()),
+	StartUpdating:   ((self: StateMachineObject<ContextType>, SignalType: string?, IntervalSeconds: number?) -> (StateMachineObject<ContextType>)),
+	StopUpdating:    ((self: StateMachineObject<ContextType>) -> (StateMachineObject<ContextType>)),
+	Destroy:         ((self: StateMachineObject<ContextType>) -> ()),
 };
 
 
@@ -33,6 +39,7 @@ export type StateMachineObject<ContextType> = {
 local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
+local Nester = Library.Module.Nester;
 local Janitor = Library.Module.Janitor;
 local Signal = Library.Module.Signal;
 local Pulse = Library.Module.Pulse;
@@ -78,6 +85,18 @@ end
 
 function StateMachine:GetState(): (string?)
 	return self._CurrentState;
+end
+
+function StateMachine:GetStateNames(): ({ string })
+	local Names: { string } = { };
+
+	for StateName: string in self._States do
+		table.insert(Names, StateName);
+	end
+
+	table.sort(Names);
+
+	return Names;
 end
 
 function StateMachine:IsInState(StateName: string): (boolean)
@@ -218,6 +237,62 @@ function StateMachine:Destroy(): ()
 
 	self._Janitor:Destroy();
 end
+
+local StateMachineRaw = { };
+
+function StateMachineRaw:Transition(TargetState: string, Payload: any?): ()
+	local Target = self._Target or self;
+	local PreviousName: string? = Target._CurrentState;
+
+	if PreviousName then
+		local PreviousDefinition = Target._States[PreviousName];
+
+		if PreviousDefinition and PreviousDefinition.OnExit then
+			PreviousDefinition.OnExit(Target.Context, TargetState, Payload);
+		end
+	end
+
+	Target._CurrentState = TargetState;
+
+	local NextDefinition = Target._States[TargetState];
+
+	if NextDefinition and NextDefinition.OnEnter then
+		NextDefinition.OnEnter(Target.Context, PreviousName, Payload);
+	end
+
+	Target.StateChanged.Raw:Fire(TargetState, PreviousName, Payload);
+end
+
+function StateMachineRaw:Update(DeltaTime: number): ()
+	local Target = self._Target or self;
+	local ActiveState: string? = Target._CurrentState;
+
+	if not ActiveState then return end
+
+	local Definition = Target._States[ActiveState];
+
+	if Definition and Definition.OnUpdate then
+		Definition.OnUpdate(Target.Context, DeltaTime);
+	end
+end
+
+Nester.AttachClassIndex(StateMachine, {
+	RawMethods = StateMachineRaw,
+	ComputedProperties = {
+		CurrentState = function(Target: any): (string?)
+			return Target._CurrentState;
+		end,
+		StateNames = function(Target: any): ({ string })
+			return Target:GetStateNames();
+		end,
+		IsTransitioning = function(Target: any): (boolean)
+			return Target._Transitioning;
+		end,
+		Destroyed = function(Target: any): (boolean)
+			return Target._Destroyed;
+		end,
+	},
+});
 
 
 

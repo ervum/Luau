@@ -21,6 +21,8 @@ export type ClassDefinition = {
 	AsynchronousMethods:   { string }?,
 	BindMethods:           boolean?,
 	Methods:               { [string]: (( ... any) -> ( ... any)) }?,
+	RawMethods:            { [string]: (( ... any) -> ( ... any)) }?,
+	ComputedProperties:    { [string]: ((self: any) -> (any)) }?,
 	Initialize:            ((self: any, ... any) -> ())?,
 	OnStart:               ((self: any, ... any) -> ( ... any))?,
 	OnStop:                ((self: any, ... any) -> ( ... any))?,
@@ -37,26 +39,30 @@ export type ServiceEndpointSpecification = {
 };
 
 export type ServiceDefinition = {
-	Name:        string,
-	Priority:    number?,
-	AutoSignals: { string }?,
-	Client:      { [string]: ServiceEndpointSpecification }?,
-	Initialize:  ((self: any) -> ())?,
-	Start:       ((self: any) -> ())?,
-	Shutdown:    ((self: any) -> ())?,
-	Methods:     { [string]: (( ... any) -> ( ... any)) }?,
-	[string]:    any,
+	Name:               string,
+	Priority:           number?,
+	AutoSignals:        { string }?,
+	Client:             { [string]: ServiceEndpointSpecification }?,
+	Initialize:         ((self: any) -> ())?,
+	Start:              ((self: any) -> ())?,
+	Shutdown:           ((self: any) -> ())?,
+	Methods:            { [string]: (( ... any) -> ( ... any)) }?,
+	RawMethods:         { [string]: (( ... any) -> ( ... any)) }?,
+	ComputedProperties: { [string]: ((self: any) -> (any)) }?,
+	[string]:           any,
 };
 
 export type ControllerDefinition = {
-	Name:        string,
-	Priority:    number?,
-	AutoSignals: { string }?,
-	Initialize:  ((self: any) -> ())?,
-	Start:       ((self: any) -> ())?,
-	Shutdown:    ((self: any) -> ())?,
-	Methods:     { [string]: (( ... any) -> ( ... any)) }?,
-	[string]:    any,
+	Name:               string,
+	Priority:           number?,
+	AutoSignals:        { string }?,
+	Initialize:         ((self: any) -> ())?,
+	Start:              ((self: any) -> ())?,
+	Shutdown:           ((self: any) -> ())?,
+	Methods:            { [string]: (( ... any) -> ( ... any)) }?,
+	RawMethods:         { [string]: (( ... any) -> ( ... any)) }?,
+	ComputedProperties: { [string]: ((self: any) -> (any)) }?,
+	[string]:           any,
 };
 
 
@@ -65,6 +71,7 @@ local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
 local Table = Library.Module.Table;
+local Nester = Library.Module.Nester;
 local Serializer = Library.Module.Serializer;
 local Janitor = Library.Module.Janitor;
 local Signal = Library.Module.Signal;
@@ -177,6 +184,40 @@ local function BuildBlueprint(Definition: ClassDefinition, ParentBlueprint: any?
 
 	if BaseBlueprint then
 		setmetatable(ClassTable, { __index = BaseBlueprint });
+	end
+
+	local MergedRawMethods: { [string]: any }? = nil;
+
+	if BaseBlueprint and (typeof(BaseBlueprint.Raw) == 'table') then
+		MergedRawMethods = CopyDictionary(BaseBlueprint.Raw);
+	end
+
+	if Definition.RawMethods then
+		if not MergedRawMethods then
+			MergedRawMethods = { };
+		end
+
+		for RawMethodName: string, RawMethodFunction in Definition.RawMethods do
+			(MergedRawMethods :: { [string]: any })[RawMethodName] = function(self: any, ...: any): ( ... any)
+				local Target = (typeof(self) == 'table' and self._Target) or self;
+
+				return RawMethodFunction(Target, ... );
+			end;
+		end
+	end
+
+	if MergedRawMethods or Definition.ComputedProperties or (BaseBlueprint and (typeof(BaseBlueprint.__index) == 'function')) then
+		local ParentIndex: any = nil;
+
+		if BaseBlueprint then
+			ParentIndex = (typeof(BaseBlueprint.__index) == 'function') and BaseBlueprint.__index or BaseBlueprint;
+		end
+
+		Nester.AttachClassIndex(ClassTable, {
+			RawMethods         = MergedRawMethods,
+			ComputedProperties = Definition.ComputedProperties,
+			ParentIndex        = ParentIndex,
+		});
 	end
 
 	---> Apply opt-in mixins first so class-defined methods override mixin defaults cleanly.
@@ -470,14 +511,16 @@ local function BuildSingletonModule(Definition: (ServiceDefinition | ControllerD
 	});
 
 	local ReservedKeys: { [string]: boolean } = {
-		Name        = true,
-		Priority    = true,
-		AutoSignals = true,
-		Client      = true,
-		Initialize  = true,
-		Start       = true,
-		Shutdown    = true,
-		Methods     = true,
+		Name               = true,
+		Priority           = true,
+		AutoSignals        = true,
+		Client             = true,
+		Initialize         = true,
+		Start              = true,
+		Shutdown           = true,
+		Methods            = true,
+		RawMethods         = true,
+		ComputedProperties = true,
 	};
 
 	local ModuleObject: { [string]: any } = {
@@ -500,6 +543,28 @@ local function BuildSingletonModule(Definition: (ServiceDefinition | ControllerD
 		for MethodName: string, MethodFunction in Definition.Methods do
 			ModuleObject[MethodName] = MethodFunction;
 		end
+	end
+
+	if Definition.RawMethods then
+		local RawTable: { [string]: any } = { };
+
+		for MethodName: string, MethodFunction in Definition.RawMethods do
+			RawTable[MethodName] = MethodFunction;
+		end
+
+		ModuleObject.Raw = table.freeze(RawTable);
+	end
+
+	if Definition.ComputedProperties then
+		local BoundGetters: { [string]: (() -> (any)) } = { };
+
+		for PropertyName: string, Getter in Definition.ComputedProperties do
+			BoundGetters[PropertyName] = function(): (any)
+				return Getter(ModuleObject);
+			end;
+		end
+
+		Nester.AttachModuleProperties(ModuleObject, BoundGetters);
 	end
 
 	local AutoSignalNames: { string } = Definition.AutoSignals or { };

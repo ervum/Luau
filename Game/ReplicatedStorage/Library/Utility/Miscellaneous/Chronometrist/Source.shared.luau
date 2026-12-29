@@ -22,6 +22,7 @@ local ReplicatedStorage = game:GetService('ReplicatedStorage');
 local Library = require(ReplicatedStorage.Library);
 
 local Services = Library.Module.Services;
+local Nester = Library.Module.Nester;
 local Spawner = Library.Module.Spawner;
 local Blunderer = Library.Module.Blunderer;
 local Ensurer = Library.Module.Ensurer;
@@ -257,6 +258,32 @@ function Chronometrist.FormatCountdown(RemainingSeconds: number): (string)
 
 	return string.format('%02d:%02d', Minutes, Seconds);
 end
+
+
+
+Chronometrist.Raw = table.freeze({
+	Now = function(): (number)
+		return Workspace:GetServerTimeNow();
+	end,
+	UnixSeconds = function(): (number)
+		return math.floor(Workspace:GetServerTimeNow());
+	end,
+});
+
+Nester.AttachModuleProperties(Chronometrist, {
+	CurrentTime = function(): (number)
+		return (Workspace:GetServerTimeNow() + CalibrationOffsetSeconds);
+	end,
+	Offset = function(): (number)
+		return CalibrationOffsetSeconds;
+	end,
+	Calibrated = function(): (boolean)
+		return IsCalibrated;
+	end,
+	DayKey = function(): (string)
+		return Chronometrist.GetDayKey();
+	end,
+});
 
 
 

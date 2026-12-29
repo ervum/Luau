@@ -582,6 +582,12 @@ function HugeInteger.Random(MinValue: HugeIntegerObject, MaxValue: HugeIntegerOb
 	return HugeInteger.Add(MinValue, Normalize(BoundedOffset));
 end
 
+HugeInteger.Raw = table.freeze({
+	Add      = HugeInteger.AddRaw,
+	Subtract = HugeInteger.SubtractRaw,
+	Divide   = HugeInteger.DivideRaw,
+});
+
 
 
 return HugeInteger;
